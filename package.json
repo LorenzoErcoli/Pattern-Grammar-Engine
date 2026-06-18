@@ -1,0 +1,12 @@
+{
+  "name": "pattern-grammar-engine",
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "analyze": "node --experimental-strip-types src/cli.ts analyze input/CANNAGE-GRANDE-MOD1.svg output/analysis.json",
+    "generate": "node --experimental-strip-types src/cli.ts generate input/CANNAGE-GRANDE-MOD1.svg output/cannage-5x5.svg",
+    "examples": "node --experimental-strip-types src/generateExamples.ts",
+    "web": "node --experimental-strip-types src/webServer.ts",
+    "test": "node --experimental-strip-types --test test/*.test.ts"
+  }
+}

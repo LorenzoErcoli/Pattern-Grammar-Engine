@@ -1,0 +1,17 @@
+export { analyzeSvg } from "./analyzer/index.ts";
+export { parseSvg, parseSvgText } from "./analyzer/parseSvg.ts";
+export { flattenPoints, pointsFromPairs, pointsFromPathData } from "./analyzer/extractPoints.ts";
+export { generateHorizontalZigzag, generateModule, generateVerticalMicroZigzag, generateVerticalZigzag } from "./generator/generateModule.ts";
+export { generateConnector } from "./generator/generateConnector.ts";
+export { columnDirection, orderColumnBlocks } from "./generator/orderColumn.ts";
+export { cleanupPolyline, removeConsecutiveDuplicatePoints } from "./generator/cleanupPolyline.ts";
+export { fitPatternPoints, pointBounds } from "./generator/layoutPoints.ts";
+export { splitTravelJumps } from "./generator/splitTravelJumps.ts";
+export { splitTravelPoints } from "./generator/splitTravelPoints.ts";
+export { adjustVerticalConnectorDiagonals } from "./generator/adjustVerticalConnectors.ts";
+export { subdivideLongSegments } from "./generator/subdivideLongSegments.ts";
+export { orientPolylinesFromTopLeft } from "./generator/orientStartPoint.ts";
+export { applyBoundary, cleanupBoundaryConnectedPath, clipPathToBoundaryChunks, connectClippedChunksAlongBoundary, isInsideBoundary } from "./generator/applyBoundary.ts";
+export { createExportReport, exportPathGroupsForCompatibility, exportPolylinesForCompatibility, generateFinalPatternPoints, generatePattern, groupPolylinesByColumn, splitLongPolylines } from "./generator/generatePattern.ts";
+export { exportSvg } from "./exporter/svgExporter.ts";
+export type { ExportCompatibilityMode, GeneratedPoint, PatternAnalysis, PatternConfig, Point, PointRole, PointSource, ParsedSvg, ShapeType } from "./grammar/types.ts";

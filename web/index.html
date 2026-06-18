@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>R-G Pattern Lab</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div><p class="eyebrow">R-G Pattern Grammar Engine</p><h1>Pattern Lab</h1></div>
+    <div class="header-actions">
+      <button id="reset-view" class="secondary">Reset vista</button>
+      <button id="reset" class="secondary">Ripristina base</button>
+      <label class="import-svg secondary">Carica SVG<input id="load-svg" type="file" accept=".svg,image/svg+xml"></label>
+      <button id="download">Esporta SVG</button>
+    </div>
+  </header>
+  <main>
+    <aside>
+      <section>
+        <h2>Dimensione totale</h2>
+        <div class="grid two">
+          <label>Larghezza <span>mm</span><input name="totalWidth" type="number" min="10" step="1" value="120"></label>
+          <label>Altezza <span>mm</span><input name="totalHeight" type="number" min="10" step="1" value="160"></label>
+          <label class="wide">Ingrandimento parametri <span>%</span><input name="parameterScalePercent" type="number" min="1" step="1" value="100"></label>
+        </div>
+      </section>
+      <section>
+        <h2>Singolo zig-zag orizzontale</h2>
+        <div class="grid two">
+          <label>Larghezza <span>mm</span><input name="horizontalZigzagWidth" type="number" min="0.5" step="0.1" value="5.5"></label>
+          <label>Altezza esatta <span>mm</span><input name="horizontalZigzagHeight" type="number" min="0.1" step="0.1" value="4.3"></label>
+          <label>Interlinea fili <span>mm</span><input name="horizontalZigzagInterline" type="number" min="0.05" step="0.01" value="0.25"></label>
+          <label>Offset X a sinistra <span>mm</span><input name="horizontalZigzagOffsetX" type="number" step="0.1" value="0"></label>
+          <label class="wide">Distanza centro-centro <span>mm</span><input name="horizontalZigzagSpacing" type="number" min="1" step="0.1" value="12"></label>
+        </div>
+      </section>
+      <section>
+        <h2>Zig-zag verticale</h2>
+        <div class="grid two">
+          <label>Larghezza <span>mm</span><input name="verticalZigzagWidth" type="number" min="0.1" step="0.1" value="1.2"></label>
+          <label>Interlinea fili <span>mm</span><input name="verticalZigzagInterline" type="number" min="0.05" step="0.01" value="0.25"></label>
+          <label>Diagonale connector <span>mm</span><input name="verticalConnectorDiagonalOffsetY" type="number" min="0" step="0.1" value="0"></label>
+          <label>Distanza colonne <span>mm</span><input name="stepX" type="number" min="0.5" step="0.1" value="5.2"></label>
+          <label>Sfasamento Y <span>mm</span><input name="offsetY" type="number" min="0" step="0.1" value="6"></label>
+          <label>Spessore tratto <span>mm</span><input name="strokeWidth" type="number" min="0.05" step="0.05" value="0.3"></label>
+        </div>
+      </section>
+      <section>
+        <h2>Deformazioni creative</h2>
+        <div class="grid two">
+          <label>Angolo orizzontale <span>gradi</span><input name="horizontalAngleDeg" type="number" step="1" value="0"></label>
+          <label class="check"><input name="alternateHorizontalAngle" type="checkbox"> Alterna angolo per colonna</label>
+          <label>Ampiezza onda <span>mm</span><input name="columnWaveAmplitude" type="number" min="0" step="0.1" value="0"></label>
+          <label>Frequenza onda <span>rad/mm</span><input name="columnWaveFrequency" type="number" min="0" step="0.01" value="0.1"></label>
+          <label>Fase onda <span>rad</span><input name="columnWavePhase" type="number" step="0.1" value="0"></label>
+        </div>
+      </section>
+      <section>
+        <h2>Pulizia e confine</h2>
+        <div class="grid two">
+          <label class="check"><input name="repeatBack" type="checkbox"> Repeat back / boustrophedon</label>
+          <label>Distanza minima punti <span>mm</span><input name="minPointDistance" type="number" min="0" step="0.01" value="0"></label>
+          <label>Puntella segmenti ogni <span>mm</span><input name="maxStitchLength" type="number" min="0" step="0.1" value="0"></label>
+          <label>Cleanup bordo
+            <select name="boundaryCleanupMode">
+              <option value="adjust-then-delete" selected>Aggiusta poi elimina</option>
+              <option value="delete">Elimina</option>
+            </select>
+          </label>
+          <label>Aggiustamento bordo <span>mm</span><input name="maxBoundaryAdjustment" type="number" min="0" step="0.01" value="0"></label>
+          <label>Export
+            <select name="exportCompatibilityMode">
+              <option value="normal">Normal</option>
+              <option value="illustrator-safe" selected>Illustrator safe</option>
+            </select>
+          </label>
+          <label>Forma
+            <select name="shapeType">
+              <option value="none">Nessuna</option>
+              <option value="rectangle">Rettangolo</option>
+              <option value="circle">Cerchio</option>
+              <option value="diamond">Rombo</option>
+            </select>
+          </label>
+        </div>
+      </section>
+      <section>
+        <h2>Preset locali</h2>
+        <div class="preset-row">
+          <input id="preset-name" type="text" placeholder="Nome preset">
+          <button id="save-preset" type="button">Salva</button>
+        </div>
+        <div class="preset-row">
+          <select id="preset-list"><option value="">Seleziona preset</option></select>
+          <button id="load-preset" type="button" class="secondary">Carica</button>
+          <button id="delete-preset" type="button" class="danger">Elimina</button>
+        </div>
+      </section>
+    </aside>
+    <section class="workspace">
+      <div class="toolbar">
+        <div><strong id="size">120 x 160 mm</strong><span id="grid-info">Calcolo griglia...</span></div>
+        <div class="status" id="status">Pronto</div>
+      </div>
+      <pre id="export-report" class="report">Report export in attesa...</pre>
+      <div class="canvas"><div id="preview"></div></div>
+      <p class="hint">Rotella: zoom. Trascina: pan. Cerchio e rombo tagliano i segmenti e riconnettono il filo lungo il bordo in un percorso unico.</p>
+    </section>
+  </main>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
