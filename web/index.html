@@ -3,110 +3,137 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>R-G Pattern Lab</title>
+  <title>RG Pattern Grammar Engine</title>
+  <link rel="stylesheet" href="./rg/tokens.css">
+  <link rel="stylesheet" href="./rg/styles/rg-core.css">
+  <link rel="stylesheet" href="./rg/styles/rg-typography.css">
+  <link rel="stylesheet" href="./rg/styles/rg-components.css">
+  <link rel="stylesheet" href="./rg/styles/rg-layout.css">
+  <link rel="stylesheet" href="./rg/styles/rg-utilities.css">
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <header>
-    <div><p class="eyebrow">R-G Pattern Grammar Engine</p><h1>Pattern Lab</h1></div>
-    <div class="header-actions">
-      <button id="reset-view" class="secondary">Reset vista</button>
-      <button id="reset" class="secondary">Ripristina base</button>
-      <label class="import-svg secondary">Carica SVG<input id="load-svg" type="file" accept=".svg,image/svg+xml"></label>
-      <button id="download">Esporta SVG</button>
+  <header class="rg-topbar app-header">
+    <div class="app-brand">
+      <span class="app-brand__mark" aria-hidden="true">RG</span>
+      <div>
+        <p class="app-brand__context">Design tools / Embroidery</p>
+        <h1 class="app-brand__title">Pattern Grammar Engine</h1>
+      </div>
+    </div>
+    <div class="header-actions" aria-label="Azioni documento">
+      <button id="reset-view" class="rg-button rg-button--ghost header-action" type="button">Adatta vista</button>
+      <button id="reset" class="rg-button rg-button--ghost header-action" type="button">Ripristina parametri</button>
+      <label class="rg-button rg-button--secondary import-svg">Carica SVG<input id="load-svg" type="file" accept=".svg,image/svg+xml"></label>
+      <button id="download" class="rg-button rg-button--primary" type="button">Esporta SVG</button>
     </div>
   </header>
-  <main>
-    <aside>
-      <section>
-        <h2>Dimensione totale</h2>
-        <div class="grid two">
-          <label>Larghezza <span>mm</span><input name="totalWidth" type="number" min="10" step="1" value="120"></label>
-          <label>Altezza <span>mm</span><input name="totalHeight" type="number" min="10" step="1" value="160"></label>
-          <label class="wide">Ingrandimento parametri <span>%</span><input name="parameterScalePercent" type="number" min="1" step="1" value="100"></label>
-        </div>
-      </section>
-      <section>
-        <h2>Singolo zig-zag orizzontale</h2>
-        <div class="grid two">
-          <label>Larghezza <span>mm</span><input name="horizontalZigzagWidth" type="number" min="0.5" step="0.1" value="5.5"></label>
-          <label>Altezza esatta <span>mm</span><input name="horizontalZigzagHeight" type="number" min="0.1" step="0.1" value="4.3"></label>
-          <label>Interlinea fili <span>mm</span><input name="horizontalZigzagInterline" type="number" min="0.05" step="0.01" value="0.25"></label>
-          <label>Offset X a sinistra <span>mm</span><input name="horizontalZigzagOffsetX" type="number" step="0.1" value="0"></label>
-          <label class="wide">Distanza centro-centro <span>mm</span><input name="horizontalZigzagSpacing" type="number" min="1" step="0.1" value="12"></label>
-        </div>
-      </section>
-      <section>
-        <h2>Zig-zag verticale</h2>
-        <div class="grid two">
-          <label>Larghezza <span>mm</span><input name="verticalZigzagWidth" type="number" min="0.1" step="0.1" value="1.2"></label>
-          <label>Interlinea fili <span>mm</span><input name="verticalZigzagInterline" type="number" min="0.05" step="0.01" value="0.25"></label>
-          <label>Diagonale connector <span>mm</span><input name="verticalConnectorDiagonalOffsetY" type="number" min="0" step="0.1" value="0"></label>
-          <label>Distanza colonne <span>mm</span><input name="stepX" type="number" min="0.5" step="0.1" value="5.2"></label>
-          <label>Sfasamento Y <span>mm</span><input name="offsetY" type="number" min="0" step="0.1" value="6"></label>
-          <label>Spessore tratto <span>mm</span><input name="strokeWidth" type="number" min="0.05" step="0.05" value="0.3"></label>
-        </div>
-      </section>
-      <section>
-        <h2>Deformazioni creative</h2>
-        <div class="grid two">
-          <label>Angolo orizzontale <span>gradi</span><input name="horizontalAngleDeg" type="number" step="1" value="0"></label>
-          <label class="check"><input name="alternateHorizontalAngle" type="checkbox"> Alterna angolo per colonna</label>
-          <label>Ampiezza onda <span>mm</span><input name="columnWaveAmplitude" type="number" min="0" step="0.1" value="0"></label>
-          <label>Frequenza onda <span>rad/mm</span><input name="columnWaveFrequency" type="number" min="0" step="0.01" value="0.1"></label>
-          <label>Fase onda <span>rad</span><input name="columnWavePhase" type="number" step="0.1" value="0"></label>
-        </div>
-      </section>
-      <section>
-        <h2>Pulizia e confine</h2>
-        <div class="grid two">
-          <label class="check"><input name="repeatBack" type="checkbox"> Repeat back / boustrophedon</label>
-          <label>Distanza minima punti <span>mm</span><input name="minPointDistance" type="number" min="0" step="0.01" value="0"></label>
-          <label>Puntella segmenti ogni <span>mm</span><input name="maxStitchLength" type="number" min="0" step="0.1" value="0"></label>
-          <label>Cleanup bordo
-            <select name="boundaryCleanupMode">
-              <option value="adjust-then-delete" selected>Aggiusta poi elimina</option>
-              <option value="delete">Elimina</option>
-            </select>
+
+  <main class="app-shell">
+    <aside class="parameter-panel" aria-label="Parametri pattern">
+      <header class="panel-intro">
+        <p class="rg-label">01 / Parametri</p>
+        <h2 class="rg-h3">Costruzione geometrica</h2>
+        <p class="rg-small">Tutte le misure geometriche sono espresse in millimetri reali.</p>
+      </header>
+
+      <section class="parameter-section">
+        <header class="parameter-section__header"><span class="section-index">01</span><h3>Formato e scala</h3></header>
+        <div class="parameter-grid">
+          <label class="rg-field">
+            <span class="rg-field__label">Larghezza pannello</span>
+            <span class="field-with-unit"><input class="rg-input rg-mono" name="totalWidth" type="number" min="10" step="1" value="120"><span>mm</span></span>
           </label>
-          <label>Aggiustamento bordo <span>mm</span><input name="maxBoundaryAdjustment" type="number" min="0" step="0.01" value="0"></label>
-          <label>Export
-            <select name="exportCompatibilityMode">
-              <option value="normal">Normal</option>
-              <option value="illustrator-safe" selected>Illustrator safe</option>
-            </select>
+          <label class="rg-field">
+            <span class="rg-field__label">Altezza pannello</span>
+            <span class="field-with-unit"><input class="rg-input rg-mono" name="totalHeight" type="number" min="10" step="1" value="160"><span>mm</span></span>
           </label>
-          <label>Forma
-            <select name="shapeType">
-              <option value="none">Nessuna</option>
-              <option value="rectangle">Rettangolo</option>
-              <option value="circle">Cerchio</option>
-              <option value="diamond">Rombo</option>
-            </select>
+          <label class="rg-field parameter-grid__wide">
+            <span class="rg-field__label">Ingrandimento parametri</span>
+            <span class="field-with-unit"><input class="rg-input rg-mono" name="parameterScalePercent" type="number" min="1" step="1" value="100"><span>%</span></span>
+            <small class="rg-field__help">Non modifica la dimensione totale del pannello.</small>
           </label>
         </div>
       </section>
-      <section>
-        <h2>Preset locali</h2>
-        <div class="preset-row">
-          <input id="preset-name" type="text" placeholder="Nome preset">
-          <button id="save-preset" type="button">Salva</button>
+
+      <section class="parameter-section">
+        <header class="parameter-section__header"><span class="section-index">02</span><h3>Zig-zag orizzontale</h3></header>
+        <div class="parameter-grid">
+          <label class="rg-field"><span class="rg-field__label">Larghezza</span><span class="field-with-unit"><input class="rg-input rg-mono" name="horizontalZigzagWidth" type="number" min="0.5" step="0.1" value="5.5"><span>mm</span></span></label>
+          <label class="rg-field"><span class="rg-field__label">Altezza esatta</span><span class="field-with-unit"><input class="rg-input rg-mono" name="horizontalZigzagHeight" type="number" min="0.1" step="0.1" value="4.3"><span>mm</span></span></label>
+          <label class="rg-field"><span class="rg-field__label">Interlinea fili</span><span class="field-with-unit"><input class="rg-input rg-mono" name="horizontalZigzagInterline" type="number" min="0.05" step="0.01" value="0.25"><span>mm</span></span></label>
+          <label class="rg-field"><span class="rg-field__label">Offset X a sinistra</span><span class="field-with-unit"><input class="rg-input rg-mono" name="horizontalZigzagOffsetX" type="number" step="0.1" value="0"><span>mm</span></span></label>
+          <label class="rg-field parameter-grid__wide"><span class="rg-field__label">Distanza centro-centro</span><span class="field-with-unit"><input class="rg-input rg-mono" name="horizontalZigzagSpacing" type="number" min="1" step="0.1" value="12"><span>mm</span></span></label>
         </div>
-        <div class="preset-row">
-          <select id="preset-list"><option value="">Seleziona preset</option></select>
-          <button id="load-preset" type="button" class="secondary">Carica</button>
-          <button id="delete-preset" type="button" class="danger">Elimina</button>
+      </section>
+
+      <section class="parameter-section">
+        <header class="parameter-section__header"><span class="section-index">03</span><h3>Zig-zag verticale</h3></header>
+        <div class="parameter-grid">
+          <label class="rg-field"><span class="rg-field__label">Larghezza</span><span class="field-with-unit"><input class="rg-input rg-mono" name="verticalZigzagWidth" type="number" min="0.1" step="0.1" value="1.2"><span>mm</span></span></label>
+          <label class="rg-field"><span class="rg-field__label">Interlinea fili</span><span class="field-with-unit"><input class="rg-input rg-mono" name="verticalZigzagInterline" type="number" min="0.05" step="0.01" value="0.25"><span>mm</span></span></label>
+          <label class="rg-field"><span class="rg-field__label">Diagonale connector</span><span class="field-with-unit"><input class="rg-input rg-mono" name="verticalConnectorDiagonalOffsetY" type="number" min="0" step="0.1" value="0"><span>mm</span></span></label>
+          <label class="rg-field"><span class="rg-field__label">Distanza colonne</span><span class="field-with-unit"><input class="rg-input rg-mono" name="stepX" type="number" min="0.5" step="0.1" value="5.2"><span>mm</span></span></label>
+          <label class="rg-field"><span class="rg-field__label">Sfasamento Y</span><span class="field-with-unit"><input class="rg-input rg-mono" name="offsetY" type="number" min="0" step="0.1" value="6"><span>mm</span></span></label>
+          <label class="rg-field"><span class="rg-field__label">Spessore tratto</span><span class="field-with-unit"><input class="rg-input rg-mono" name="strokeWidth" type="number" min="0.05" step="0.05" value="0.3"><span>mm</span></span></label>
         </div>
+      </section>
+
+      <details class="parameter-section parameter-disclosure">
+        <summary><span class="section-index">04</span><span>Deformazioni creative</span><span class="disclosure-mark" aria-hidden="true">+</span></summary>
+        <div class="parameter-grid disclosure-content">
+          <label class="rg-field"><span class="rg-field__label">Angolo orizzontale</span><span class="field-with-unit"><input class="rg-input rg-mono" name="horizontalAngleDeg" type="number" step="1" value="0"><span>deg</span></span></label>
+          <label class="rg-field"><span class="rg-field__label">Ampiezza onda</span><span class="field-with-unit"><input class="rg-input rg-mono" name="columnWaveAmplitude" type="number" min="0" step="0.1" value="0"><span>mm</span></span></label>
+          <label class="rg-field"><span class="rg-field__label">Frequenza onda</span><span class="field-with-unit"><input class="rg-input rg-mono" name="columnWaveFrequency" type="number" min="0" step="0.01" value="0.1"><span>rad/mm</span></span></label>
+          <label class="rg-field"><span class="rg-field__label">Fase onda</span><span class="field-with-unit"><input class="rg-input rg-mono" name="columnWavePhase" type="number" step="0.1" value="0"><span>rad</span></span></label>
+          <label class="rg-toggle parameter-grid__wide"><input name="alternateHorizontalAngle" type="checkbox"><span class="rg-toggle__track" aria-hidden="true"></span><span>Alterna angolo per colonna</span></label>
+        </div>
+      </details>
+
+      <details class="parameter-section parameter-disclosure" open>
+        <summary><span class="section-index">05</span><span>Percorso e confine</span><span class="disclosure-mark" aria-hidden="true">+</span></summary>
+        <div class="parameter-grid disclosure-content">
+          <label class="rg-toggle parameter-grid__wide"><input name="repeatBack" type="checkbox"><span class="rg-toggle__track" aria-hidden="true"></span><span>Repeat back / boustrophedon</span></label>
+          <label class="rg-field"><span class="rg-field__label">Distanza minima punti</span><span class="field-with-unit"><input class="rg-input rg-mono" name="minPointDistance" type="number" min="0" step="0.01" value="0"><span>mm</span></span></label>
+          <label class="rg-field"><span class="rg-field__label">Puntella segmenti</span><span class="field-with-unit"><input class="rg-input rg-mono" name="maxStitchLength" type="number" min="0" step="0.1" value="0"><span>mm</span></span></label>
+          <label class="rg-field"><span class="rg-field__label">Cleanup bordo</span><select class="rg-select" name="boundaryCleanupMode"><option value="adjust-then-delete" selected>Aggiusta poi elimina</option><option value="delete">Elimina</option></select></label>
+          <label class="rg-field"><span class="rg-field__label">Aggiustamento bordo</span><span class="field-with-unit"><input class="rg-input rg-mono" name="maxBoundaryAdjustment" type="number" min="0" step="0.01" value="0"><span>mm</span></span></label>
+          <label class="rg-field"><span class="rg-field__label">Compatibilita export</span><select class="rg-select" name="exportCompatibilityMode"><option value="normal">Normal</option><option value="illustrator-safe" selected>Illustrator safe</option></select></label>
+          <label class="rg-field"><span class="rg-field__label">Forma</span><select class="rg-select" name="shapeType"><option value="none">Nessuna</option><option value="rectangle">Rettangolo</option><option value="circle">Cerchio</option><option value="diamond">Rombo</option></select></label>
+        </div>
+      </details>
+
+      <section class="parameter-section preset-section">
+        <header class="parameter-section__header"><span class="section-index">06</span><h3>Preset locali</h3></header>
+        <label class="rg-field"><span class="rg-field__label">Nome preset</span><span class="preset-action"><input id="preset-name" class="rg-input" type="text" placeholder="Es. Cannage base"><button id="save-preset" class="rg-button rg-button--secondary rg-button--small" type="button">Salva</button></span></label>
+        <label class="rg-field"><span class="rg-field__label">Preset disponibili</span><select id="preset-list" class="rg-select"><option value="">Seleziona preset</option></select></label>
+        <div class="preset-buttons"><button id="load-preset" class="rg-button rg-button--secondary rg-button--small" type="button">Carica</button><button id="delete-preset" class="rg-button rg-button--danger rg-button--small" type="button">Elimina</button></div>
       </section>
     </aside>
-    <section class="workspace">
-      <div class="toolbar">
-        <div><strong id="size">120 x 160 mm</strong><span id="grid-info">Calcolo griglia...</span></div>
-        <div class="status" id="status">Pronto</div>
+
+    <section class="workspace" aria-label="Anteprima pattern">
+      <header class="workspace-header">
+        <div>
+          <p class="rg-label">02 / Anteprima tecnica</p>
+          <div class="workspace-title-row"><h2 class="rg-h3">Pannello generato</h2><strong id="size" class="rg-mono">120 x 160 mm</strong></div>
+          <span id="grid-info" class="rg-small rg-mono">Calcolo griglia...</span>
+        </div>
+        <div id="status" class="rg-badge rg-badge--validated" role="status" aria-live="polite">Pronto</div>
+      </header>
+
+      <details class="report-panel">
+        <summary><span>Report tecnico export</span><span class="rg-small rg-mono">METADATA / SVG</span></summary>
+        <pre id="export-report" class="rg-code">Report export in attesa...</pre>
+      </details>
+
+      <div class="canvas" aria-label="Area di anteprima interattiva">
+        <div id="preview"></div>
       </div>
-      <pre id="export-report" class="report">Report export in attesa...</pre>
-      <div class="canvas"><div id="preview"></div></div>
-      <p class="hint">Rotella: zoom. Trascina: pan. Cerchio e rombo tagliano i segmenti e riconnettono il filo lungo il bordo in un percorso unico.</p>
+
+      <footer class="workspace-footer">
+        <span>Rotella: zoom / trascina: pan</span>
+        <span class="rg-mono">UNITA 1:1 / MM</span>
+      </footer>
     </section>
   </main>
   <script type="module" src="./app.js"></script>

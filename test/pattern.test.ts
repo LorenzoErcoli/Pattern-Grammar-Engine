@@ -733,11 +733,14 @@ test("web preview injects the exported SVG directly and uses no raster surface",
   assert.match(app, /gridMajorStepMm/);
   assert.match(app, /fallbackExportReport/);
   assert.match(app, /renderExportReport/);
-  assert.match(css, /\.report\{/);
+  assert.match(html, /rg\/tokens\.css/);
+  assert.match(html, /rg\/styles\/rg-components\.css/);
+  assert.match(html, /class="report-panel"/);
+  assert.match(css, /\.report-panel\s*\{/);
   assert.match(css, /\.grid-svg/);
   assert.match(css, /\.grid-major/);
   assert.match(css, /\.grid-minor/);
-  assert.match(css, /\.canvas\{[^}]*overflow:auto/);
+  assert.match(css, /\.canvas\s*\{[^}]*overflow:\s*hidden/);
   assert.doesNotMatch(css, /background-image:linear-gradient/);
   assert.doesNotMatch(css, /drop-shadow|filter\s*:|will-change/);
 });

@@ -280,7 +280,7 @@ document.querySelector("#download").addEventListener("click", () => {
   const blob = new Blob([currentSvg], { type: "image/svg+xml" });
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
-  link.download = `cannage-${config().totalWidth}x${config().totalHeight}mm.svg`;
+  link.download = `Pattern-${config().totalWidth}x${config().totalHeight}mm.svg`;
   link.click();
   URL.revokeObjectURL(link.href);
 });
