@@ -170,14 +170,23 @@ export function generateFinalPatternPoints(config: PatternConfig): FinalPatternP
   // Coordinates are already millimeters. Panel dimensions can add empty space,
   // but they must never fit/scale the generated geometry or UI parameters stop
   // matching real physical measurements.
-  const width = Math.max(grammar.totalWidth ?? naturalWidth, naturalWidth);
-  const height = Math.max(grammar.totalHeight ?? naturalHeight, naturalHeight);
+  const importedBounds = grammar.shapeType === "imported" ? grammar.importedBoundary?.bounds : undefined;
+  const importedWidth = importedBounds ? Math.max(0, importedBounds.maxX) : 0;
+  const importedHeight = importedBounds ? Math.max(0, importedBounds.maxY) : 0;
+  const usesImportedBoundary = Boolean(importedBounds);
+  const width = usesImportedBoundary
+    ? Math.max(grammar.totalWidth ?? importedWidth, importedWidth)
+    : Math.max(grammar.totalWidth ?? naturalWidth, naturalWidth);
+  const height = usesImportedBoundary
+    ? Math.max(grammar.totalHeight ?? importedHeight, importedHeight)
+    : Math.max(grammar.totalHeight ?? naturalHeight, naturalHeight);
   const layoutPoints = scaled;
   const clipResult = clipPathToBoundaryChunks(layoutPoints, {
     width,
     height,
     inset,
-    shapeType: grammar.shapeType
+    shapeType: grammar.shapeType,
+    importedBoundary: grammar.importedBoundary
   });
   const cleanedChunks = clipResult.chunks
     .map((chunk) => removeConsecutiveDuplicatePoints(cleanupPolyline(chunk.points, {
@@ -186,7 +195,7 @@ export function generateFinalPatternPoints(config: PatternConfig): FinalPatternP
       angleThresholdDeg: grammar.angleThresholdDeg
     })))
     .filter((chunk) => chunk.length > 1);
-  const clippedToShape = grammar.shapeType === "circle" || grammar.shapeType === "diamond";
+  const clippedToShape = grammar.shapeType === "circle" || grammar.shapeType === "diamond" || grammar.shapeType === "imported";
   const cleanedPoints = cleanedChunks.flat();
   const baseVisualPolylines = grammar.repeatBack
     ? [cleanedPoints]
@@ -198,13 +207,14 @@ export function generateFinalPatternPoints(config: PatternConfig): FinalPatternP
     ? removeConsecutiveDuplicatePoints(cleanupBoundaryConnectedPath(
       connectClippedChunksAlongBoundary(
         stitchedPolylines.map((points, index) => ({ points, sourceStartIndex: index, sourceEndIndex: index })),
-        { width, height, inset, shapeType: grammar.shapeType, connectorStep: Math.max(1, grammar.maxStitchLength || grammar.strokeWidth * 4) }
+        { width, height, inset, shapeType: grammar.shapeType, importedBoundary: grammar.importedBoundary, connectorStep: Math.max(1, grammar.maxStitchLength || grammar.strokeWidth * 4) }
       ),
       {
         width,
         height,
         inset,
         shapeType: grammar.shapeType,
+        importedBoundary: grammar.importedBoundary,
         minPointDistance: grammar.minPointDistance,
         boundaryCleanupMode: grammar.boundaryCleanupMode,
         maxBoundaryAdjustment: grammar.maxBoundaryAdjustment
@@ -349,6 +359,7 @@ export function createExportReport(
   const usesPathElements = compatibilityMode === "illustrator-safe"
     || final.grammar.shapeType === "circle"
     || final.grammar.shapeType === "diamond"
+    || final.grammar.shapeType === "imported"
     || exportedGroups.some((group) => group.subpaths.length > 1);
   const outsideViewBox = findOutsideViewBox(exportedPoints, final.width, final.height);
   const microThreshold = Math.max(0.001, final.grammar.minPointDistance || 0.01);
@@ -386,7 +397,7 @@ export function generatePattern(config: PatternConfig): string {
   const exportGroups = exportPathGroupsForCompatibility(final);
   const hasSubpaths = exportGroups.some((group) => group.subpaths.length > 1);
   const elementType = final.grammar.exportCompatibilityMode === "illustrator-safe" || hasSubpaths
-    || final.grammar.shapeType === "circle" || final.grammar.shapeType === "diamond"
+    || final.grammar.shapeType === "circle" || final.grammar.shapeType === "diamond" || final.grammar.shapeType === "imported"
     ? "path"
     : "polyline";
   const exportLines = exportGroups.map((group) => ({
@@ -401,14 +412,14 @@ export function generatePattern(config: PatternConfig): string {
     sourceConfig,
     topology: final.visualPolylines.length === 1 ? "single-continuous-polyline" : "ordered-visual-polylines",
     traversal: final.grammar.repeatBack ? "alternating-column-boustrophedon" : "vertical-down-horizontal-up",
-    boundaryMethod: final.grammar.shapeType === "circle" || final.grammar.shapeType === "diamond"
+    boundaryMethod: final.grammar.shapeType === "circle" || final.grammar.shapeType === "diamond" || final.grammar.shapeType === "imported"
       ? "path-order-preserving-boundary-reconnected-clipping"
       : "none",
     boundaryTravelMoves: final.boundaryTravelMoves.length,
     boundaryConnectorCount: final.points.filter((point) => point.role === "boundaryConnector").length,
     pointCount: { generated: final.generatedPointCount, exported: final.points.length },
     startRule: {
-      mode: final.grammar.shapeType === "circle" || final.grammar.shapeType === "diamond"
+      mode: final.grammar.shapeType === "circle" || final.grammar.shapeType === "diamond" || final.grammar.shapeType === "imported"
         ? "path-order-preserved-after-clipping"
         : "top-left-nearest-visible-endpoint",
       target: final.startOrientation?.target,

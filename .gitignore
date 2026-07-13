@@ -3,4 +3,4 @@ dist/
 output/
 server-*.log
 *.tmp
-
+data/pattern-presets.json

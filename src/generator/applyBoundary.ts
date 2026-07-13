@@ -1,10 +1,11 @@
-import type { BoundaryCleanupMode, GeneratedPoint, Point, ShapeType } from "../grammar/types.ts";
+import type { BoundaryCleanupMode, GeneratedPoint, ImportedBoundary, Point, ShapeType } from "../grammar/types.ts";
 
 export type BoundaryOptions = {
   width: number;
   height: number;
   inset?: number;
   shapeType: ShapeType;
+  importedBoundary?: ImportedBoundary;
 };
 
 export type ClippedPathChunk<T extends Point = GeneratedPoint> = {
@@ -53,6 +54,11 @@ function metrics(options: BoundaryOptions) {
 
 export function isInsideBoundary(point: Point, options: BoundaryOptions, tolerance = 1e-7): boolean {
   if (options.shapeType === "none" || options.shapeType === "rectangle") return true;
+  if (options.shapeType === "imported") {
+    const polygon = importedBoundaryPolygon(options);
+    if (!polygon.length) return true;
+    return pointInPolygon(point, polygon) || nearestPointOnPolygonBoundary(point, polygon).distance <= tolerance;
+  }
   const { cx, cy, rx, ry } = metrics(options);
   const nx = (point.x - cx) / rx;
   const ny = (point.y - cy) / ry;
@@ -115,6 +121,7 @@ function diamondSegmentInterval(a: Point, b: Point, options: BoundaryOptions): [
 
 function segmentInterval(a: Point, b: Point, options: BoundaryOptions): [number, number] | undefined {
   if (options.shapeType === "none" || options.shapeType === "rectangle") return [0, 1];
+  if (options.shapeType === "imported") return polygonSegmentInterval(a, b, options);
   return options.shapeType === "circle"
     ? circleSegmentInterval(a, b, options)
     : diamondSegmentInterval(a, b, options);
@@ -276,8 +283,13 @@ function tryMoveAlongBoundary(
         boundaryCandidate(circlePointAtAngle(baseAngle - delta, options), current)
       );
     }
-  } else if (options.shapeType === "diamond" || options.shapeType === "rectangle") {
-    const vertices = options.shapeType === "diamond" ? diamondVertices(options) : rectangleVertices(options);
+  } else if (options.shapeType === "diamond" || options.shapeType === "rectangle" || options.shapeType === "imported") {
+    const vertices = options.shapeType === "diamond"
+      ? diamondVertices(options)
+      : options.shapeType === "imported"
+        ? importedBoundaryPolygon(options)
+        : rectangleVertices(options);
+    if (!vertices.length) return undefined;
     const position = polygonPerimeterPosition(current, vertices);
     for (let index = 1; index <= sampleCount; index++) {
       const delta = maxAdjustment * index / sampleCount;
@@ -300,8 +312,13 @@ function projectToBoundary(point: GeneratedPoint, options: BoundaryCleanupOption
     const angle = circleAngle(point, options);
     return boundaryCandidate({ x: cx + Math.cos(angle) * rx, y: cy + Math.sin(angle) * ry }, point, "boundary");
   }
-  if (options.shapeType === "diamond" || options.shapeType === "rectangle") {
-    const vertices = options.shapeType === "diamond" ? diamondVertices(options) : rectangleVertices(options);
+  if (options.shapeType === "diamond" || options.shapeType === "rectangle" || options.shapeType === "imported") {
+    const vertices = options.shapeType === "diamond"
+      ? diamondVertices(options)
+      : options.shapeType === "imported"
+        ? importedBoundaryPolygon(options)
+        : rectangleVertices(options);
+    if (!vertices.length) return undefined;
     const position = polygonPerimeterPosition(point, vertices);
     return boundaryCandidate(diamondPointAtPerimeter(position.perimeter, vertices, position.total), point, "boundary");
   }
@@ -460,6 +477,16 @@ function diamondPerimeterPosition(point: Point, vertices: Point[]) {
 
 function diamondBoundaryConnector(from: GeneratedPoint, to: GeneratedPoint, options: BoundaryConnectionOptions): GeneratedPoint[] {
   const vertices = diamondVertices(options);
+  return polygonBoundaryConnector(from, to, vertices, options);
+}
+
+function polygonBoundaryConnector(
+  from: GeneratedPoint,
+  to: GeneratedPoint,
+  vertices: Point[],
+  options: BoundaryConnectionOptions
+): GeneratedPoint[] {
+  if (vertices.length < 2) return [connectorPoint(to, to)];
   const start = diamondPerimeterPosition(from, vertices);
   const end = diamondPerimeterPosition(to, vertices);
   const clockwise = (end.perimeter - start.perimeter + start.total) % start.total;
@@ -484,6 +511,7 @@ function boundaryConnector(from: GeneratedPoint, to: GeneratedPoint, options: Bo
   if (samePoint(from, to)) return [connectorPoint(to, to)];
   if (options.shapeType === "circle") return circleBoundaryConnector(from, to, options);
   if (options.shapeType === "diamond") return diamondBoundaryConnector(from, to, options);
+  if (options.shapeType === "imported") return polygonBoundaryConnector(from, to, importedBoundaryPolygon(options), options);
   return [connectorPoint(to, to)];
 }
 
@@ -583,4 +611,96 @@ export function clipPathToBoundaryChunks(
  */
 export function applyBoundary(points: GeneratedPoint[], options: BoundaryOptions): GeneratedPoint[] {
   return clipPathToBoundaryChunks(points, options).chunks.flatMap((chunk) => chunk.points);
+}
+
+function importedBoundaryPolygon(options: BoundaryOptions): Point[] {
+  const paths = options.importedBoundary?.paths ?? [];
+  const closed = paths
+    .filter((path) => path.closed && path.points.length >= 3)
+    .map((path) => closePolygon(path.points))
+    .sort((a, b) => polygonArea(b) - polygonArea(a));
+  return closed[0] ?? [];
+}
+
+function closePolygon(points: Point[]): Point[] {
+  if (!points.length) return [];
+  const first = points[0];
+  const last = points[points.length - 1];
+  return samePoint(first, last) ? points.slice() : [...points, { ...first }];
+}
+
+function polygonArea(points: Point[]): number {
+  let sum = 0;
+  for (let index = 0; index < points.length - 1; index++) {
+    sum += points[index].x * points[index + 1].y - points[index + 1].x * points[index].y;
+  }
+  return Math.abs(sum / 2);
+}
+
+function pointInPolygon(point: Point, polygon: Point[]): boolean {
+  let inside = false;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
+    const a = polygon[index];
+    const b = polygon[previous];
+    const crosses = ((a.y > point.y) !== (b.y > point.y))
+      && point.x < (b.x - a.x) * (point.y - a.y) / ((b.y - a.y) || EPSILON) + a.x;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+
+function nearestPointOnPolygonBoundary(point: Point, polygon: Point[]) {
+  let best = { point: polygon[0] ?? { x: 0, y: 0 }, distance: Number.POSITIVE_INFINITY };
+  for (let index = 0; index < polygon.length - 1; index++) {
+    const candidate = closestPointOnSegment(point, polygon[index], polygon[index + 1]);
+    if (candidate.distance < best.distance) best = { point: { x: polygon[index].x + (polygon[index + 1].x - polygon[index].x) * candidate.t, y: polygon[index].y + (polygon[index + 1].y - polygon[index].y) * candidate.t }, distance: candidate.distance };
+  }
+  return best;
+}
+
+function segmentIntersectionT(a: Point, b: Point, c: Point, d: Point): number | undefined {
+  const r = { x: b.x - a.x, y: b.y - a.y };
+  const s = { x: d.x - c.x, y: d.y - c.y };
+  const denominator = cross(r, s);
+  if (Math.abs(denominator) <= EPSILON) return undefined;
+  const ac = { x: c.x - a.x, y: c.y - a.y };
+  const t = cross(ac, s) / denominator;
+  const u = cross(ac, r) / denominator;
+  return t >= -EPSILON && t <= 1 + EPSILON && u >= -EPSILON && u <= 1 + EPSILON
+    ? Math.max(0, Math.min(1, t))
+    : undefined;
+}
+
+function cross(a: Point, b: Point): number {
+  return a.x * b.y - a.y * b.x;
+}
+
+function polygonSegmentInterval(a: Point, b: Point, options: BoundaryOptions): [number, number] | undefined {
+  const polygon = importedBoundaryPolygon(options);
+  if (polygon.length < 3) return [0, 1];
+  const values = [0, 1];
+  for (let index = 0; index < polygon.length - 1; index++) {
+    const t = segmentIntersectionT(a, b, polygon[index], polygon[index + 1]);
+    if (t !== undefined) values.push(t);
+  }
+  const sorted = [...new Set(values.map((value) => Number(value.toFixed(8))))].sort((left, right) => left - right);
+  const intervals: Array<[number, number]> = [];
+  for (let index = 0; index < sorted.length - 1; index++) {
+    const start = sorted[index];
+    const end = sorted[index + 1];
+    if (end - start <= EPSILON) continue;
+    const middle = (start + end) / 2;
+    if (pointInPolygon(pointOnSegment(a, b, middle), polygon)) intervals.push([start, end]);
+  }
+  if (pointInPolygon(a, polygon)) intervals.unshift([0, sorted[1] ?? 1]);
+  if (pointInPolygon(b, polygon)) intervals.push([sorted.at(-2) ?? 0, 1]);
+  const unique = intervals
+    .map(([start, end]) => [Math.max(0, start), Math.min(1, end)] as [number, number])
+    .filter(([start, end]) => end - start > EPSILON)
+    .sort((left, right) => (right[1] - right[0]) - (left[1] - left[0]));
+  return unique[0];
+}
+
+function pointOnSegment(a: Point, b: Point, t: number): Point {
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
 }

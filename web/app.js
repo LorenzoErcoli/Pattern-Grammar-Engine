@@ -17,6 +17,12 @@ const canvas = document.querySelector(".canvas");
 const status = document.querySelector("#status");
 const exportReport = document.querySelector("#export-report");
 const presetList = document.querySelector("#preset-list");
+const boundaryFile = document.querySelector("#boundary-file");
+const boundaryChoice = document.querySelector("#boundary-choice");
+const boundaryStatus = document.querySelector("#boundary-status");
+const boundaryScaleMode = document.querySelector("#boundary-scale-mode");
+const boundaryCustomWidth = document.querySelector("#boundary-custom-width");
+const boundaryCustomHeight = document.querySelector("#boundary-custom-height");
 let currentSvg = "";
 let timer;
 let activeRequest;
@@ -31,6 +37,11 @@ let dragStart = { x: 0, y: 0 };
 const gridMinorStepMm = 1;
 const gridMajorStepMm = 10;
 let browserEnginePromise;
+let serverPresets = [];
+let usingServerPresets = false;
+let importedBoundaryModel;
+let selectedImportedBoundary;
+let currentBoundaryFile;
 
 async function generateSvgInBrowser(requestConfig) {
   browserEnginePromise ??= import("./engine.js");
@@ -49,6 +60,39 @@ async function generateSvg(requestConfig, cacheKey, signal) {
   } catch (error) {
     if (error.name === "AbortError") throw error;
     return generateSvgInBrowser(requestConfig);
+  }
+}
+
+async function apiJson(url, options = {}) {
+  const response = await fetch(url, {
+    ...options,
+    headers: { "content-type": "application/json", ...(options.headers || {}) }
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(payload.error || `Errore HTTP ${response.status}`);
+  return payload;
+}
+
+function importBoundaryOptions() {
+  return {
+    scaleMode: boundaryScaleMode?.value ?? "auto",
+    customWidthMm: Number(boundaryCustomWidth?.value || 0) || undefined,
+    customHeightMm: Number(boundaryCustomHeight?.value || 0) || undefined
+  };
+}
+
+async function importBoundary(fileName, text) {
+  const options = importBoundaryOptions();
+  try {
+    return await apiJson("/api/import-boundary", {
+      method: "POST",
+      body: JSON.stringify({ fileName, text, ...options })
+    });
+  } catch (error) {
+    browserEnginePromise ??= import("./engine.js");
+    const engine = await browserEnginePromise;
+    if (!engine.parseImportedBoundarySource) throw error;
+    return engine.parseImportedBoundarySource(text, fileName, options);
   }
 }
 
@@ -187,6 +231,7 @@ function makeGridSvg(width, height) {
 async function update() {
   const values = config();
   const requestConfig = { ...values, useConnectors: true };
+  if (values.shapeType === "imported" && selectedImportedBoundary) requestConfig.importedBoundary = selectedImportedBoundary;
   const cacheKey = JSON.stringify(requestConfig);
   const version = ++requestVersion;
   status.textContent = "Generazione...";
@@ -243,16 +288,50 @@ function readPresets() {
   catch { return {}; }
 }
 
-function refreshPresets(selected = "") {
+function writeLocalPreset(name, values) {
   const presets = readPresets();
+  presets[name] = values;
+  localStorage.setItem(presetKey, JSON.stringify(presets));
+}
+
+async function loadServerPresets() {
+  const store = await apiJson("/api/presets");
+  serverPresets = Array.isArray(store.presets) ? store.presets : [];
+  usingServerPresets = true;
+  return serverPresets;
+}
+
+async function refreshPresets(selected = "") {
+  let presets = readPresets();
+  try {
+    await loadServerPresets();
+    presets = Object.fromEntries(serverPresets.map((preset) => [preset.id, preset]));
+  } catch (error) {
+    usingServerPresets = false;
+    status.textContent = `Preset server non disponibili, uso cache locale: ${error.message}`;
+  }
   presetList.innerHTML = '<option value="">Seleziona preset</option>';
-  Object.keys(presets).sort().forEach((name) => {
+  Object.entries(presets).sort((a, b) => {
+    const nameA = usingServerPresets ? a[1].name : a[0];
+    const nameB = usingServerPresets ? b[1].name : b[0];
+    return nameA.localeCompare(nameB);
+  }).forEach(([key, value]) => {
     const option = document.createElement("option");
-    option.value = name;
-    option.textContent = name;
+    option.value = key;
+    option.textContent = usingServerPresets ? value.name : key;
     presetList.append(option);
   });
   presetList.value = selected;
+}
+
+function currentPresetConfig() {
+  if (usingServerPresets) return serverPresets.find((preset) => preset.id === presetList.value)?.config;
+  return readPresets()[presetList.value];
+}
+
+function selectedPresetName() {
+  if (usingServerPresets) return serverPresets.find((preset) => preset.id === presetList.value)?.name || "";
+  return presetList.value;
 }
 
 controls.forEach((control) => control.addEventListener("input", schedule));
@@ -275,6 +354,83 @@ document.querySelector("#load-svg").addEventListener("change", async (event) => 
     event.target.value = "";
   }
 });
+boundaryFile?.addEventListener("change", async (event) => {
+  const file = event.target.files?.[0];
+  if (!file) return;
+  try {
+    currentBoundaryFile = { name: file.name, text: await file.text() };
+    boundaryStatus.textContent = `Import ${file.name}...`;
+    importedBoundaryModel = await importBoundary(currentBoundaryFile.name, currentBoundaryFile.text);
+    boundaryChoice.innerHTML = '<option value="">Seleziona contorno</option>';
+    importedBoundaryModel.choices.forEach((choice) => {
+      const option = document.createElement("option");
+      option.value = choice.id;
+      option.textContent = `${choice.label} - ${choice.pathCount} path`;
+      boundaryChoice.append(option);
+    });
+    const first = importedBoundaryModel.choices[0];
+    if (first) {
+      boundaryChoice.value = first.id;
+      selectedImportedBoundary = first.boundary;
+      setControls({ shapeType: "imported" });
+      boundaryStatus.textContent = boundaryImportStatus(file.name, importedBoundaryModel);
+      update();
+    } else {
+      selectedImportedBoundary = undefined;
+      boundaryStatus.textContent = importedBoundaryModel.warning || "Nessun contorno utilizzabile.";
+    }
+  } catch (error) {
+    selectedImportedBoundary = undefined;
+    boundaryStatus.textContent = error instanceof Error ? error.message : String(error);
+  } finally {
+    event.target.value = "";
+  }
+});
+async function reimportCurrentBoundary() {
+  if (!currentBoundaryFile) return;
+  const previousChoice = boundaryChoice.value;
+  boundaryStatus.textContent = `Ricalcolo scala ${currentBoundaryFile.name}...`;
+  importedBoundaryModel = await importBoundary(currentBoundaryFile.name, currentBoundaryFile.text);
+  boundaryChoice.innerHTML = '<option value="">Seleziona contorno</option>';
+  importedBoundaryModel.choices.forEach((choice) => {
+    const option = document.createElement("option");
+    option.value = choice.id;
+    option.textContent = `${choice.label} - ${choice.pathCount} path`;
+    boundaryChoice.append(option);
+  });
+  const choice = importedBoundaryModel.choices.find((item) => item.id === previousChoice) ?? importedBoundaryModel.choices[0];
+  selectedImportedBoundary = choice?.boundary;
+  if (choice) {
+    boundaryChoice.value = choice.id;
+    setControls({ shapeType: "imported" });
+    boundaryStatus.textContent = boundaryImportStatus(currentBoundaryFile.name, importedBoundaryModel);
+    update();
+  }
+}
+function boundaryImportStatus(fileName, model) {
+  const source = model.source;
+  const size = source?.widthMm && source?.heightMm ? ` | ${source.widthMm.toFixed(2)} x ${source.heightMm.toFixed(2)} mm` : "";
+  const scale = source?.effectiveScaleMode ? ` | scala: ${source.effectiveScaleMode}` : "";
+  const bounds = source?.finalBoundsMm
+    ? ` | bounds: ${(source.finalBoundsMm.maxX - source.finalBoundsMm.minX).toFixed(2)} x ${(source.finalBoundsMm.maxY - source.finalBoundsMm.minY).toFixed(2)} mm`
+    : "";
+  const warnings = source?.warnings?.length ? ` | ${source.warnings.join(" ")}` : "";
+  return `${fileName}: ${model.choices.length} contorni/layer rilevati${size}${bounds}${scale}${warnings}`;
+}
+boundaryChoice?.addEventListener("change", () => {
+  const choice = importedBoundaryModel?.choices?.find((item) => item.id === boundaryChoice.value);
+  selectedImportedBoundary = choice?.boundary;
+  if (choice) {
+    setControls({ shapeType: "imported" });
+    boundaryStatus.textContent = `Boundary attiva: ${choice.label}`;
+    update();
+  }
+});
+[boundaryScaleMode, boundaryCustomWidth, boundaryCustomHeight].forEach((control) => {
+  control?.addEventListener("change", () => reimportCurrentBoundary().catch((error) => {
+    boundaryStatus.textContent = error instanceof Error ? error.message : String(error);
+  }));
+});
 document.querySelector("#reset-view").addEventListener("click", resetView);
 document.querySelector("#download").addEventListener("click", () => {
   const blob = new Blob([currentSvg], { type: "image/svg+xml" });
@@ -285,29 +441,48 @@ document.querySelector("#download").addEventListener("click", () => {
   URL.revokeObjectURL(link.href);
 });
 
-document.querySelector("#save-preset").addEventListener("click", () => {
+document.querySelector("#save-preset").addEventListener("click", async () => {
   const name = document.querySelector("#preset-name").value.trim();
   if (!name) return status.textContent = "Inserisci un nome preset";
-  const presets = readPresets();
-  presets[name] = config();
-  localStorage.setItem(presetKey, JSON.stringify(presets));
-  refreshPresets(name);
-  status.textContent = `Preset "${name}" salvato`;
+  const values = config();
+  try {
+    const selectedId = usingServerPresets ? presetList.value : "";
+    const existing = selectedId ? serverPresets.find((preset) => preset.id === selectedId) : undefined;
+    const saved = existing
+      ? await apiJson(`/api/presets/${encodeURIComponent(existing.id)}`, { method: "PUT", body: JSON.stringify({ name, config: values }) })
+      : await apiJson("/api/presets", { method: "POST", body: JSON.stringify({ name, config: values }) });
+    writeLocalPreset(name, values);
+    await refreshPresets(saved.id);
+    status.textContent = `Preset condiviso "${name}" salvato`;
+  } catch (error) {
+    writeLocalPreset(name, values);
+    await refreshPresets(name);
+    status.textContent = `Preset salvato solo in locale: ${error.message}`;
+  }
 });
 document.querySelector("#load-preset").addEventListener("click", () => {
-  const preset = readPresets()[presetList.value];
+  const preset = currentPresetConfig();
   if (!preset) return status.textContent = "Seleziona un preset";
   setControls({ ...defaults, ...preset });
+  document.querySelector("#preset-name").value = selectedPresetName();
   update();
 });
-document.querySelector("#delete-preset").addEventListener("click", () => {
-  const name = presetList.value;
-  if (!name) return status.textContent = "Seleziona un preset";
-  const presets = readPresets();
-  delete presets[name];
-  localStorage.setItem(presetKey, JSON.stringify(presets));
-  refreshPresets();
-  status.textContent = `Preset "${name}" eliminato`;
+document.querySelector("#delete-preset").addEventListener("click", async () => {
+  const selected = presetList.value;
+  if (!selected) return status.textContent = "Seleziona un preset";
+  const name = selectedPresetName();
+  try {
+    if (usingServerPresets) await apiJson(`/api/presets/${encodeURIComponent(selected)}`, { method: "DELETE" });
+    else {
+      const presets = readPresets();
+      delete presets[selected];
+      localStorage.setItem(presetKey, JSON.stringify(presets));
+    }
+    await refreshPresets();
+    status.textContent = `Preset "${name || selected}" eliminato`;
+  } catch (error) {
+    status.textContent = `Errore eliminazione preset: ${error.message}`;
+  }
 });
 
 canvas.addEventListener("wheel", (event) => {

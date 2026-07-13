@@ -7,6 +7,7 @@
     "generate": "node --experimental-strip-types src/cli.ts generate input/CANNAGE-GRANDE-MOD1.svg output/cannage-5x5.svg",
     "examples": "node --experimental-strip-types src/generateExamples.ts",
     "web": "node --experimental-strip-types src/webServer.ts",
+    "web:lan": "node --experimental-strip-types src/webServer.ts --host 0.0.0.0",
     "build:pages": "npx --yes esbuild src/browser.ts --bundle --format=esm --platform=browser --outfile=web/engine.js",
     "test": "node --experimental-strip-types --test test/*.test.ts"
   }

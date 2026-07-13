@@ -14,4 +14,5 @@ export { orientPolylinesFromTopLeft } from "./generator/orientStartPoint.ts";
 export { applyBoundary, cleanupBoundaryConnectedPath, clipPathToBoundaryChunks, connectClippedChunksAlongBoundary, isInsideBoundary } from "./generator/applyBoundary.ts";
 export { createExportReport, exportPathGroupsForCompatibility, exportPolylinesForCompatibility, generateFinalPatternPoints, generatePattern, groupPolylinesByColumn, splitLongPolylines } from "./generator/generatePattern.ts";
 export { exportSvg } from "./exporter/svgExporter.ts";
-export type { ExportCompatibilityMode, GeneratedPoint, PatternAnalysis, PatternConfig, Point, PointRole, PointSource, ParsedSvg, ShapeType } from "./grammar/types.ts";
+export { parseImportedBoundarySource, selectBoundaryChoice } from "./importer/importBoundary.ts";
+export type { BoundaryPath, ExportCompatibilityMode, GeneratedPoint, ImportedBoundary, PatternAnalysis, PatternConfig, Point, PointRole, PointSource, ParsedSvg, ShapeType } from "./grammar/types.ts";

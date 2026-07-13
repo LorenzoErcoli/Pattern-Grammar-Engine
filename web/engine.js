@@ -63,6 +63,7 @@ function resolvePatternGrammar(config) {
     columnWaveFrequency: config.columnWaveFrequency ?? 0.1,
     columnWavePhase: config.columnWavePhase ?? 0,
     shapeType: config.shapeType ?? "none",
+    importedBoundary: config.importedBoundary,
     boundaryCleanupMode: config.boundaryCleanupMode ?? "adjust-then-delete",
     maxBoundaryAdjustment: config.maxBoundaryAdjustment !== void 0 && config.maxBoundaryAdjustment > 0 ? Math.max(0, config.maxBoundaryAdjustment) : minPointDistance,
     exportCompatibilityMode: config.exportCompatibilityMode ?? "normal"
@@ -113,6 +114,11 @@ function metrics(options) {
 }
 function isInsideBoundary(point, options, tolerance = 1e-7) {
   if (options.shapeType === "none" || options.shapeType === "rectangle") return true;
+  if (options.shapeType === "imported") {
+    const polygon = importedBoundaryPolygon(options);
+    if (!polygon.length) return true;
+    return pointInPolygon(point, polygon) || nearestPointOnPolygonBoundary(point, polygon).distance <= tolerance;
+  }
   const { cx, cy, rx, ry } = metrics(options);
   const nx = (point.x - cx) / rx;
   const ny = (point.y - cy) / ry;
@@ -167,6 +173,7 @@ function diamondSegmentInterval(a, b, options) {
 }
 function segmentInterval(a, b, options) {
   if (options.shapeType === "none" || options.shapeType === "rectangle") return [0, 1];
+  if (options.shapeType === "imported") return polygonSegmentInterval(a, b, options);
   return options.shapeType === "circle" ? circleSegmentInterval(a, b, options) : diamondSegmentInterval(a, b, options);
 }
 function pointAt(a, b, t) {
@@ -299,8 +306,9 @@ function tryMoveAlongBoundary(previous, current, next, options, minPointDistance
         boundaryCandidate(circlePointAtAngle(baseAngle - delta, options), current)
       );
     }
-  } else if (options.shapeType === "diamond" || options.shapeType === "rectangle") {
-    const vertices = options.shapeType === "diamond" ? diamondVertices(options) : rectangleVertices(options);
+  } else if (options.shapeType === "diamond" || options.shapeType === "rectangle" || options.shapeType === "imported") {
+    const vertices = options.shapeType === "diamond" ? diamondVertices(options) : options.shapeType === "imported" ? importedBoundaryPolygon(options) : rectangleVertices(options);
+    if (!vertices.length) return void 0;
     const position = polygonPerimeterPosition(current, vertices);
     for (let index = 1; index <= sampleCount; index++) {
       const delta = maxAdjustment * index / sampleCount;
@@ -318,8 +326,9 @@ function projectToBoundary(point, options) {
     const angle = circleAngle(point, options);
     return boundaryCandidate({ x: cx + Math.cos(angle) * rx, y: cy + Math.sin(angle) * ry }, point, "boundary");
   }
-  if (options.shapeType === "diamond" || options.shapeType === "rectangle") {
-    const vertices = options.shapeType === "diamond" ? diamondVertices(options) : rectangleVertices(options);
+  if (options.shapeType === "diamond" || options.shapeType === "rectangle" || options.shapeType === "imported") {
+    const vertices = options.shapeType === "diamond" ? diamondVertices(options) : options.shapeType === "imported" ? importedBoundaryPolygon(options) : rectangleVertices(options);
+    if (!vertices.length) return void 0;
     const position = polygonPerimeterPosition(point, vertices);
     return boundaryCandidate(diamondPointAtPerimeter(position.perimeter, vertices, position.total), point, "boundary");
   }
@@ -454,6 +463,10 @@ function diamondPerimeterPosition(point, vertices) {
 }
 function diamondBoundaryConnector(from, to, options) {
   const vertices = diamondVertices(options);
+  return polygonBoundaryConnector(from, to, vertices, options);
+}
+function polygonBoundaryConnector(from, to, vertices, options) {
+  if (vertices.length < 2) return [connectorPoint(to, to)];
   const start = diamondPerimeterPosition(from, vertices);
   const end = diamondPerimeterPosition(to, vertices);
   const clockwise = (end.perimeter - start.perimeter + start.total) % start.total;
@@ -473,6 +486,7 @@ function boundaryConnector(from, to, options) {
   if (samePoint(from, to)) return [connectorPoint(to, to)];
   if (options.shapeType === "circle") return circleBoundaryConnector(from, to, options);
   if (options.shapeType === "diamond") return diamondBoundaryConnector(from, to, options);
+  if (options.shapeType === "imported") return polygonBoundaryConnector(from, to, importedBoundaryPolygon(options), options);
   return [connectorPoint(to, to)];
 }
 function connectClippedChunksAlongBoundary(chunks, options) {
@@ -545,6 +559,80 @@ function clipPathToBoundaryChunks(points2, options) {
   }
   closeCurrent();
   return { chunks, travelMoves };
+}
+function importedBoundaryPolygon(options) {
+  const paths = options.importedBoundary?.paths ?? [];
+  const closed = paths.filter((path) => path.closed && path.points.length >= 3).map((path) => closePolygon(path.points)).sort((a, b) => polygonArea(b) - polygonArea(a));
+  return closed[0] ?? [];
+}
+function closePolygon(points2) {
+  if (!points2.length) return [];
+  const first = points2[0];
+  const last = points2[points2.length - 1];
+  return samePoint(first, last) ? points2.slice() : [...points2, { ...first }];
+}
+function polygonArea(points2) {
+  let sum = 0;
+  for (let index = 0; index < points2.length - 1; index++) {
+    sum += points2[index].x * points2[index + 1].y - points2[index + 1].x * points2[index].y;
+  }
+  return Math.abs(sum / 2);
+}
+function pointInPolygon(point, polygon) {
+  let inside = false;
+  for (let index = 0, previous = polygon.length - 1; index < polygon.length; previous = index++) {
+    const a = polygon[index];
+    const b = polygon[previous];
+    const crosses = a.y > point.y !== b.y > point.y && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y || EPSILON) + a.x;
+    if (crosses) inside = !inside;
+  }
+  return inside;
+}
+function nearestPointOnPolygonBoundary(point, polygon) {
+  let best = { point: polygon[0] ?? { x: 0, y: 0 }, distance: Number.POSITIVE_INFINITY };
+  for (let index = 0; index < polygon.length - 1; index++) {
+    const candidate = closestPointOnSegment(point, polygon[index], polygon[index + 1]);
+    if (candidate.distance < best.distance) best = { point: { x: polygon[index].x + (polygon[index + 1].x - polygon[index].x) * candidate.t, y: polygon[index].y + (polygon[index + 1].y - polygon[index].y) * candidate.t }, distance: candidate.distance };
+  }
+  return best;
+}
+function segmentIntersectionT(a, b, c, d) {
+  const r = { x: b.x - a.x, y: b.y - a.y };
+  const s = { x: d.x - c.x, y: d.y - c.y };
+  const denominator = cross(r, s);
+  if (Math.abs(denominator) <= EPSILON) return void 0;
+  const ac = { x: c.x - a.x, y: c.y - a.y };
+  const t = cross(ac, s) / denominator;
+  const u = cross(ac, r) / denominator;
+  return t >= -EPSILON && t <= 1 + EPSILON && u >= -EPSILON && u <= 1 + EPSILON ? Math.max(0, Math.min(1, t)) : void 0;
+}
+function cross(a, b) {
+  return a.x * b.y - a.y * b.x;
+}
+function polygonSegmentInterval(a, b, options) {
+  const polygon = importedBoundaryPolygon(options);
+  if (polygon.length < 3) return [0, 1];
+  const values = [0, 1];
+  for (let index = 0; index < polygon.length - 1; index++) {
+    const t = segmentIntersectionT(a, b, polygon[index], polygon[index + 1]);
+    if (t !== void 0) values.push(t);
+  }
+  const sorted = [...new Set(values.map((value) => Number(value.toFixed(8))))].sort((left, right) => left - right);
+  const intervals = [];
+  for (let index = 0; index < sorted.length - 1; index++) {
+    const start = sorted[index];
+    const end = sorted[index + 1];
+    if (end - start <= EPSILON) continue;
+    const middle = (start + end) / 2;
+    if (pointInPolygon(pointOnSegment(a, b, middle), polygon)) intervals.push([start, end]);
+  }
+  if (pointInPolygon(a, polygon)) intervals.unshift([0, sorted[1] ?? 1]);
+  if (pointInPolygon(b, polygon)) intervals.push([sorted.at(-2) ?? 0, 1]);
+  const unique = intervals.map(([start, end]) => [Math.max(0, start), Math.min(1, end)]).filter(([start, end]) => end - start > EPSILON).sort((left, right) => right[1] - right[0] - (left[1] - left[0]));
+  return unique[0];
+}
+function pointOnSegment(a, b, t) {
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
 }
 
 // src/generator/cleanupPolyline.ts
@@ -904,34 +992,40 @@ function generateFinalPatternPoints(config) {
   }));
   const naturalWidth = rawBounds.width + inset * 2;
   const naturalHeight = rawBounds.height + inset * 2;
-  const width = Math.max(grammar.totalWidth ?? naturalWidth, naturalWidth);
-  const height = Math.max(grammar.totalHeight ?? naturalHeight, naturalHeight);
+  const importedBounds = grammar.shapeType === "imported" ? grammar.importedBoundary?.bounds : void 0;
+  const importedWidth = importedBounds ? Math.max(0, importedBounds.maxX) : 0;
+  const importedHeight = importedBounds ? Math.max(0, importedBounds.maxY) : 0;
+  const usesImportedBoundary = Boolean(importedBounds);
+  const width = usesImportedBoundary ? Math.max(grammar.totalWidth ?? importedWidth, importedWidth) : Math.max(grammar.totalWidth ?? naturalWidth, naturalWidth);
+  const height = usesImportedBoundary ? Math.max(grammar.totalHeight ?? importedHeight, importedHeight) : Math.max(grammar.totalHeight ?? naturalHeight, naturalHeight);
   const layoutPoints = scaled;
   const clipResult = clipPathToBoundaryChunks(layoutPoints, {
     width,
     height,
     inset,
-    shapeType: grammar.shapeType
+    shapeType: grammar.shapeType,
+    importedBoundary: grammar.importedBoundary
   });
   const cleanedChunks = clipResult.chunks.map((chunk) => removeConsecutiveDuplicatePoints(cleanupPolyline(chunk.points, {
     minSegmentLength: grammar.minPointDistance,
     preserveSharpAngles: grammar.preserveSharpAngles,
     angleThresholdDeg: grammar.angleThresholdDeg
   }))).filter((chunk) => chunk.length > 1);
-  const clippedToShape = grammar.shapeType === "circle" || grammar.shapeType === "diamond";
+  const clippedToShape = grammar.shapeType === "circle" || grammar.shapeType === "diamond" || grammar.shapeType === "imported";
   const cleanedPoints = cleanedChunks.flat();
   const baseVisualPolylines = grammar.repeatBack ? [cleanedPoints] : grammar.useConnectors ? [cleanedPoints] : splitTravelJumps(cleanedPoints);
   const stitchedPolylines = (clippedToShape ? cleanedChunks : baseVisualPolylines).map((polyline) => removeConsecutiveDuplicatePoints(subdivideLongSegments(polyline, grammar.maxStitchLength))).filter((polyline) => polyline.length > 1);
   const connectedBoundaryPath = clippedToShape ? removeConsecutiveDuplicatePoints(cleanupBoundaryConnectedPath(
     connectClippedChunksAlongBoundary(
       stitchedPolylines.map((points2, index) => ({ points: points2, sourceStartIndex: index, sourceEndIndex: index })),
-      { width, height, inset, shapeType: grammar.shapeType, connectorStep: Math.max(1, grammar.maxStitchLength || grammar.strokeWidth * 4) }
+      { width, height, inset, shapeType: grammar.shapeType, importedBoundary: grammar.importedBoundary, connectorStep: Math.max(1, grammar.maxStitchLength || grammar.strokeWidth * 4) }
     ),
     {
       width,
       height,
       inset,
       shapeType: grammar.shapeType,
+      importedBoundary: grammar.importedBoundary,
       minPointDistance: grammar.minPointDistance,
       boundaryCleanupMode: grammar.boundaryCleanupMode,
       maxBoundaryAdjustment: grammar.maxBoundaryAdjustment
@@ -969,8 +1063,8 @@ function countConsecutiveDuplicates(points2, tolerance = 5e-4) {
 function countMicroSegments(points2, thresholdMm) {
   let count = 0;
   for (let index = 1; index < points2.length; index++) {
-    const distance5 = Math.hypot(points2[index].x - points2[index - 1].x, points2[index].y - points2[index - 1].y);
-    if (distance5 > 0 && distance5 < thresholdMm) count++;
+    const distance6 = Math.hypot(points2[index].x - points2[index - 1].x, points2[index].y - points2[index - 1].y);
+    if (distance6 > 0 && distance6 < thresholdMm) count++;
   }
   return count;
 }
@@ -1031,7 +1125,7 @@ function createExportReport(final, estimatedFileBytes = 0, exportedGroups = expo
   const exportedPoints = exportedPolylines.flat();
   const bounds = pointBounds(exportedPoints);
   const compatibilityMode = final.grammar.exportCompatibilityMode;
-  const usesPathElements = compatibilityMode === "illustrator-safe" || final.grammar.shapeType === "circle" || final.grammar.shapeType === "diamond" || exportedGroups.some((group) => group.subpaths.length > 1);
+  const usesPathElements = compatibilityMode === "illustrator-safe" || final.grammar.shapeType === "circle" || final.grammar.shapeType === "diamond" || final.grammar.shapeType === "imported" || exportedGroups.some((group) => group.subpaths.length > 1);
   const outsideViewBox = findOutsideViewBox(exportedPoints, final.width, final.height);
   const microThreshold = Math.max(1e-3, final.grammar.minPointDistance || 0.01);
   const microSegments = countMicroSegments(exportedPoints, microThreshold);
@@ -1066,7 +1160,7 @@ function generatePattern(config) {
   const final = generateFinalPatternPoints(config);
   const exportGroups = exportPathGroupsForCompatibility(final);
   const hasSubpaths = exportGroups.some((group) => group.subpaths.length > 1);
-  const elementType = final.grammar.exportCompatibilityMode === "illustrator-safe" || hasSubpaths || final.grammar.shapeType === "circle" || final.grammar.shapeType === "diamond" ? "path" : "polyline";
+  const elementType = final.grammar.exportCompatibilityMode === "illustrator-safe" || hasSubpaths || final.grammar.shapeType === "circle" || final.grammar.shapeType === "diamond" || final.grammar.shapeType === "imported" ? "path" : "polyline";
   const exportLines = exportGroups.map((group) => ({
     ...elementType === "path" ? { subpaths: group.subpaths } : { points: group.subpaths[0] },
     className: "continuous-pattern",
@@ -1079,12 +1173,12 @@ function generatePattern(config) {
     sourceConfig,
     topology: final.visualPolylines.length === 1 ? "single-continuous-polyline" : "ordered-visual-polylines",
     traversal: final.grammar.repeatBack ? "alternating-column-boustrophedon" : "vertical-down-horizontal-up",
-    boundaryMethod: final.grammar.shapeType === "circle" || final.grammar.shapeType === "diamond" ? "path-order-preserving-boundary-reconnected-clipping" : "none",
+    boundaryMethod: final.grammar.shapeType === "circle" || final.grammar.shapeType === "diamond" || final.grammar.shapeType === "imported" ? "path-order-preserving-boundary-reconnected-clipping" : "none",
     boundaryTravelMoves: final.boundaryTravelMoves.length,
     boundaryConnectorCount: final.points.filter((point) => point.role === "boundaryConnector").length,
     pointCount: { generated: final.generatedPointCount, exported: final.points.length },
     startRule: {
-      mode: final.grammar.shapeType === "circle" || final.grammar.shapeType === "diamond" ? "path-order-preserved-after-clipping" : "top-left-nearest-visible-endpoint",
+      mode: final.grammar.shapeType === "circle" || final.grammar.shapeType === "diamond" || final.grammar.shapeType === "imported" ? "path-order-preserved-after-clipping" : "top-left-nearest-visible-endpoint",
       target: final.startOrientation?.target,
       startPoint: final.startOrientation?.startPoint,
       reversed: final.startOrientation?.reversed ?? false
@@ -1112,6 +1206,481 @@ function generatePattern(config) {
     metadata: { ...metadataBase, exportReport: createExportReport(final, new TextEncoder().encode(draft).length, exportGroups) }
   });
 }
+
+// src/importer/importBoundary.ts
+var namedColors = {
+  black: "#000000",
+  white: "#ffffff",
+  red: "#ff0000",
+  green: "#008000",
+  blue: "#0000ff",
+  magenta: "#ff00ff",
+  cyan: "#00ffff",
+  yellow: "#ffff00"
+};
+var dxfAciColors = {
+  1: "#ff0000",
+  2: "#ffff00",
+  3: "#00ff00",
+  4: "#00ffff",
+  5: "#0000ff",
+  6: "#ff00ff",
+  7: "#ffffff",
+  8: "#414141",
+  9: "#808080"
+};
+function parseImportedBoundarySource(text, fileName, options = {}) {
+  return /\.dxf$/i.test(fileName) ? parseDxfBoundary(text, fileName) : parseSvgBoundary(text, fileName, options);
+}
+function parseSvgBoundary(text, fileName, options) {
+  const sourceType = "svg";
+  const viewBox = parseNumberList(attribute(text, "viewBox"));
+  const rawWidth = parseSvgLength(attribute(text, "width"));
+  const rawHeight = parseSvgLength(attribute(text, "height"));
+  const modelSpace = resolveSvgModelSpace(viewBox, rawWidth, rawHeight, options);
+  const cssStyles = parseSvgCssStyles(text);
+  const elements = extractSvgElements(text, cssStyles).map((element) => ({
+    ...element,
+    points: transformSvgPointsToModelSpace(element.points, modelSpace)
+  }));
+  const choices = buildChoices(fileName, sourceType, elements);
+  const finalBoundsMm = boundsOf(elements.flatMap((element) => element.points));
+  const warnings = svgImportWarnings(modelSpace, finalBoundsMm);
+  return {
+    sourceFileName: fileName,
+    sourceType,
+    choices,
+    source: {
+      rawWidth: rawWidth?.raw,
+      rawHeight: rawHeight?.raw,
+      rawViewBox: viewBox.length === 4 ? viewBox : void 0,
+      effectiveScaleMode: modelSpace.effectiveScaleMode,
+      widthMm: modelSpace.widthMm,
+      heightMm: modelSpace.heightMm,
+      scaleX: modelSpace.scaleX,
+      scaleY: modelSpace.scaleY,
+      finalBoundsMm,
+      warnings
+    },
+    warning: elements.length ? warnings.length ? warnings.join(" ") : void 0 : "Nessun contorno SVG utilizzabile rilevato."
+  };
+}
+function parseDxfBoundary(text, fileName) {
+  const sourceType = "dxf";
+  const pairs = dxfPairs(text);
+  const elements = [];
+  for (let index = 0; index < pairs.length; index++) {
+    const pair = pairs[index];
+    if (pair.code !== "0") continue;
+    const type = pair.value.toUpperCase();
+    if (type === "LINE") {
+      const entity = readEntity(pairs, index + 1);
+      const start = { x: numberCode(entity, "10"), y: numberCode(entity, "20") };
+      const end = { x: numberCode(entity, "11"), y: numberCode(entity, "21") };
+      elements.push({
+        id: `dxf-line-${elements.length}`,
+        points: [start, end],
+        closed: false,
+        layer: stringCode(entity, "8") || "0",
+        color: dxfColor(entity)
+      });
+    }
+    if (type === "LWPOLYLINE") {
+      const entity = readEntity(pairs, index + 1);
+      const xs = entity.filter((item) => item.code === "10").map((item) => Number(item.value));
+      const ys = entity.filter((item) => item.code === "20").map((item) => Number(item.value));
+      const points2 = xs.slice(0, Math.min(xs.length, ys.length)).map((x, pointIndex) => ({ x, y: ys[pointIndex] }));
+      const closed = (Number(stringCode(entity, "70") || 0) & 1) === 1 || looksClosed(points2);
+      elements.push({
+        id: `dxf-lwpolyline-${elements.length}`,
+        points: closed ? closePolygon2(points2) : points2,
+        closed,
+        layer: stringCode(entity, "8") || "0",
+        color: dxfColor(entity)
+      });
+    }
+    if (type === "POLYLINE") {
+      const layer = stringCode(readEntity(pairs, index + 1), "8") || "0";
+      const points2 = [];
+      let cursor = index + 1;
+      while (cursor < pairs.length) {
+        if (pairs[cursor].code === "0" && pairs[cursor].value.toUpperCase() === "VERTEX") {
+          const vertex = readEntity(pairs, cursor + 1);
+          points2.push({ x: numberCode(vertex, "10"), y: numberCode(vertex, "20") });
+        }
+        if (pairs[cursor].code === "0" && pairs[cursor].value.toUpperCase() === "SEQEND") break;
+        cursor++;
+      }
+      if (points2.length) {
+        elements.push({
+          id: `dxf-polyline-${elements.length}`,
+          points: looksClosed(points2) ? closePolygon2(points2) : points2,
+          closed: looksClosed(points2),
+          layer,
+          color: "#000000"
+        });
+      }
+    }
+  }
+  return {
+    sourceFileName: fileName,
+    sourceType,
+    choices: buildChoices(fileName, sourceType, elements),
+    warning: elements.length ? void 0 : "DXF importato, ma non sono state trovate entita LINE/POLYLINE utilizzabili."
+  };
+}
+function buildChoices(sourceFileName, sourceType, elements) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const element of elements) {
+    if (element.points.length < 2) continue;
+    const key = sourceType === "svg" ? `color:${element.color || "unknown"}` : `layer:${element.layer || "0"}|color:${element.color || "unknown"}`;
+    groups.set(key, [...groups.get(key) ?? [], element]);
+  }
+  return [...groups.entries()].map(([key, group], index) => {
+    const color = group.find((item) => item.color)?.color;
+    const layer = group.find((item) => item.layer)?.layer;
+    const paths = group.map((item, pathIndex) => ({
+      id: item.id || `${key}-${pathIndex}`,
+      points: item.closed ? closePolygon2(item.points) : item.points,
+      closed: item.closed,
+      color: item.color,
+      layer: item.layer
+    }));
+    const closed = paths.filter((path) => path.closed && path.points.length >= 3);
+    const selectedPaths = closed.length ? closed : paths;
+    const bounds = boundsOf(selectedPaths.flatMap((path) => path.points));
+    const id = `${sourceType}-${index}-${slug(key)}`;
+    const boundary = {
+      id,
+      sourceFileName,
+      sourceType,
+      color,
+      layer,
+      paths: selectedPaths,
+      bounds
+    };
+    return {
+      id,
+      label: [layer ? `Layer ${layer}` : "", color ? `Colore ${color}` : ""].filter(Boolean).join(" / ") || key,
+      color,
+      layer,
+      pathCount: selectedPaths.length,
+      bounds,
+      boundary
+    };
+  }).sort((a, b) => areaOfBounds(b.bounds) - areaOfBounds(a.bounds));
+}
+function extractSvgElements(text, cssStyles) {
+  const elements = [];
+  const elementRegex = /<(path|polyline|polygon|rect)\b([^>]*)\/?>/gi;
+  let match;
+  while (match = elementRegex.exec(text)) {
+    const tag = match[1].toLowerCase();
+    const attrs = parseAttributes(match[2]);
+    const points2 = svgElementPoints(tag, attrs);
+    if (points2.length < 2) continue;
+    const stroke = paint(attrs, cssStyles, "stroke");
+    const fill = paint(attrs, cssStyles, "fill");
+    const color = normalizeColor(isPaintActive(stroke) ? stroke : fill);
+    elements.push({
+      id: attrs.id || `svg-${tag}-${elements.length}`,
+      points: points2,
+      closed: tag === "polygon" || tag === "rect" || pathLooksClosed(attrs.d, points2),
+      color,
+      stroke,
+      fill
+    });
+  }
+  return elements;
+}
+function svgElementPoints(tag, attrs) {
+  if (tag === "polygon" || tag === "polyline") return parsePointList(attrs.points || "");
+  if (tag === "path") return parsePathPoints(attrs.d || "");
+  if (tag === "rect") {
+    const x = parseSvgCoordinate(attrs.x);
+    const y = parseSvgCoordinate(attrs.y);
+    const width = parseSvgCoordinate(attrs.width);
+    const height = parseSvgCoordinate(attrs.height);
+    return [{ x, y }, { x: x + width, y }, { x: x + width, y: y + height }, { x, y: y + height }, { x, y }];
+  }
+  return [];
+}
+function resolveSvgModelSpace(viewBox, rawWidth, rawHeight, options) {
+  const physicalWidth = rawWidth ? svgLengthPhysicalMm(rawWidth) : null;
+  const physicalHeight = rawHeight ? svgLengthPhysicalMm(rawHeight) : null;
+  const hasPhysicalSize = physicalWidth != null && physicalHeight != null;
+  const selectedMode = options.scaleMode ?? "auto";
+  const effectiveScaleMode = selectedMode === "auto" ? hasPhysicalSize ? "explicit-units" : viewBox.length === 4 ? "viewbox-mm" : "custom-size" : selectedMode;
+  if (viewBox.length === 4) {
+    const size = resolveSvgModelSizeMm(effectiveScaleMode, viewBox[2], viewBox[3], physicalWidth, physicalHeight, options);
+    return {
+      viewBox,
+      effectiveScaleMode,
+      widthMm: size.widthMm,
+      heightMm: size.heightMm,
+      scaleX: size.widthMm / Math.max(1e-4, viewBox[2]),
+      scaleY: size.heightMm / Math.max(1e-4, viewBox[3])
+    };
+  }
+  const widthMm = physicalWidth ?? Math.max(1e-3, options.customWidthMm ?? 1);
+  const heightMm = physicalHeight ?? Math.max(1e-3, options.customHeightMm ?? 1);
+  return { viewBox: [0, 0, widthMm, heightMm], effectiveScaleMode, widthMm, heightMm, scaleX: 1, scaleY: 1 };
+}
+function resolveSvgModelSizeMm(mode, viewBoxWidth, viewBoxHeight, physicalWidth, physicalHeight, options) {
+  if (mode === "auto" && physicalWidth != null && physicalHeight != null) {
+    return { widthMm: physicalWidth, heightMm: physicalHeight };
+  }
+  if (mode === "explicit-units") {
+    return {
+      widthMm: physicalWidth ?? viewBoxWidth,
+      heightMm: physicalHeight ?? viewBoxHeight
+    };
+  }
+  if (mode === "custom-size") {
+    return {
+      widthMm: Math.max(1e-3, options.customWidthMm ?? physicalWidth ?? viewBoxWidth),
+      heightMm: Math.max(1e-3, options.customHeightMm ?? physicalHeight ?? viewBoxHeight)
+    };
+  }
+  if (mode === "viewbox-mm") return { widthMm: viewBoxWidth, heightMm: viewBoxHeight };
+  if (mode === "illustrator-72dpi") return { widthMm: viewBoxWidth * 25.4 / 72, heightMm: viewBoxHeight * 25.4 / 72 };
+  return { widthMm: physicalWidth ?? viewBoxWidth * 25.4 / 72, heightMm: physicalHeight ?? viewBoxHeight * 25.4 / 72 };
+}
+function transformSvgPointsToModelSpace(points2, modelSpace) {
+  const [minX, minY] = modelSpace.viewBox;
+  return points2.map((point) => ({
+    x: (point.x - minX) * modelSpace.scaleX,
+    y: (point.y - minY) * modelSpace.scaleY
+  }));
+}
+function svgImportWarnings(modelSpace, finalBoundsMm) {
+  const warnings = [];
+  const boundsWidth = finalBoundsMm.maxX - finalBoundsMm.minX;
+  const boundsHeight = finalBoundsMm.maxY - finalBoundsMm.minY;
+  const aspectPhysical = modelSpace.widthMm / Math.max(1e-4, modelSpace.heightMm);
+  const aspectBounds = boundsWidth / Math.max(1e-4, boundsHeight);
+  if (Math.abs(aspectPhysical - aspectBounds) > 0.05) {
+    warnings.push("Attenzione: proporzioni bounds/import diverse dalla dimensione fisica SVG; potrebbero esserci margini, stroke o elementi fuori area.");
+  }
+  if (modelSpace.effectiveScaleMode === "viewbox-mm") {
+    warnings.push("Import SVG senza dimensioni fisiche esplicite: Auto usa ViewBox = mm. Cambia scala import se il file usa px/pt.");
+  }
+  return warnings;
+}
+function parsePathPoints(d) {
+  const tokens = String(d).match(/[a-zA-Z]|-?\d*\.?\d+(?:e[-+]?\d+)?/g) || [];
+  const points2 = [];
+  let index = 0;
+  let command = "";
+  let current = { x: 0, y: 0 };
+  let start;
+  const number2 = () => Number(tokens[index++]);
+  const hasNumber = () => index < tokens.length && !/^[a-zA-Z]$/.test(tokens[index]);
+  const push = (point) => {
+    current = point;
+    points2.push(point);
+    start ??= point;
+  };
+  while (index < tokens.length) {
+    if (/^[a-zA-Z]$/.test(tokens[index])) command = tokens[index++];
+    const relative = command === command.toLowerCase();
+    const op = command.toUpperCase();
+    if (op === "M" || op === "L") {
+      while (hasNumber()) {
+        const point = { x: number2(), y: number2() };
+        push(relative ? add(current, point) : point);
+        if (op === "M") command = relative ? "l" : "L";
+      }
+    } else if (op === "H") {
+      while (hasNumber()) {
+        const x = number2();
+        push({ x: relative ? current.x + x : x, y: current.y });
+      }
+    } else if (op === "V") {
+      while (hasNumber()) {
+        const y = number2();
+        push({ x: current.x, y: relative ? current.y + y : y });
+      }
+    } else if (op === "C") {
+      while (hasNumber()) {
+        const c1 = relative ? add(current, { x: number2(), y: number2() }) : { x: number2(), y: number2() };
+        const c2 = relative ? add(current, { x: number2(), y: number2() }) : { x: number2(), y: number2() };
+        const end = relative ? add(current, { x: number2(), y: number2() }) : { x: number2(), y: number2() };
+        sampleCubic(current, c1, c2, end).forEach(push);
+      }
+    } else if (op === "Q") {
+      while (hasNumber()) {
+        const c = relative ? add(current, { x: number2(), y: number2() }) : { x: number2(), y: number2() };
+        const end = relative ? add(current, { x: number2(), y: number2() }) : { x: number2(), y: number2() };
+        sampleQuadratic(current, c, end).forEach(push);
+      }
+    } else if (op === "A") {
+      while (hasNumber()) {
+        index += 5;
+        const end = relative ? add(current, { x: number2(), y: number2() }) : { x: number2(), y: number2() };
+        push(end);
+      }
+    } else if (op === "Z") {
+      if (start) push(start);
+      command = "";
+    } else {
+      break;
+    }
+  }
+  return points2;
+}
+function parseSvgCssStyles(text) {
+  const styles = {};
+  const styleRegex = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+  let styleMatch;
+  while (styleMatch = styleRegex.exec(text)) {
+    const ruleRegex = /\.([A-Za-z0-9_-]+)\s*\{([^}]+)\}/g;
+    let ruleMatch;
+    while (ruleMatch = ruleRegex.exec(styleMatch[1])) styles[ruleMatch[1]] = parseStyleDeclaration(ruleMatch[2]);
+  }
+  return styles;
+}
+function paint(attrs, cssStyles, paintName) {
+  const inline = parseStyleDeclaration(attrs.style);
+  const classStyles = {};
+  String(attrs.class || "").split(/\s+/).filter(Boolean).forEach((className) => Object.assign(classStyles, cssStyles[className] || {}));
+  return normalizeColor(attrs[paintName] || inline[paintName] || classStyles[paintName] || "unknown");
+}
+function parseAttributes(source) {
+  const attrs = {};
+  const regex = /([:\w-]+)\s*=\s*(['"])(.*?)\2/g;
+  let match;
+  while (match = regex.exec(source)) attrs[match[1]] = match[3];
+  return attrs;
+}
+function attribute(text, name) {
+  const root = text.match(/<svg\b([^>]*)>/i)?.[1] || "";
+  return parseAttributes(root)[name] || "";
+}
+function parseStyleDeclaration(value = "") {
+  const result = {};
+  String(value).split(";").forEach((part) => {
+    const [key, raw] = part.split(":");
+    if (key && raw != null) result[key.trim().toLowerCase()] = raw.trim();
+  });
+  return result;
+}
+function parseSvgLength(value) {
+  if (!value) return null;
+  const match = String(value).trim().match(/^(-?\d*\.?\d+(?:e[-+]?\d+)?)\s*([a-z%]*)$/i);
+  if (!match) return null;
+  return { raw: String(value).trim(), amount: Number(match[1]), unit: match[2].toLowerCase() || "unitless" };
+}
+function svgLengthPhysicalMm(length) {
+  if (length.unit === "mm") return length.amount;
+  if (length.unit === "cm") return length.amount * 10;
+  if (length.unit === "in") return length.amount * 25.4;
+  if (length.unit === "pt") return length.amount * 25.4 / 72;
+  if (length.unit === "pc") return length.amount * 25.4 / 6;
+  if (length.unit === "px") return length.amount * 25.4 / 96;
+  return null;
+}
+function parseSvgCoordinate(value) {
+  return parseSvgLength(value)?.amount ?? 0;
+}
+function normalizeColor(value) {
+  if (!value) return "unknown";
+  const color = value.trim().toLowerCase();
+  if (color === "none" || color === "transparent") return color;
+  if (/^#[0-9a-f]{3}$/i.test(color)) return `#${color[1]}${color[1]}${color[2]}${color[2]}${color[3]}${color[3]}`.toLowerCase();
+  const rgb = color.match(/^rgb\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)\s*\)$/i);
+  if (rgb) return `#${[rgb[1], rgb[2], rgb[3]].map((item) => clamp(Number(item), 0, 255).toString(16).padStart(2, "0")).join("")}`;
+  return namedColors[color] || color;
+}
+function isPaintActive(value) {
+  return Boolean(value && value !== "none" && value !== "transparent" && value !== "unknown");
+}
+function dxfPairs(text) {
+  const lines = text.replace(/\r/g, "").split("\n");
+  const pairs = [];
+  for (let index = 0; index < lines.length - 1; index += 2) {
+    pairs.push({ code: lines[index].trim(), value: lines[index + 1].trim() });
+  }
+  return pairs;
+}
+function readEntity(pairs, start) {
+  const entity = [];
+  for (let index = start; index < pairs.length; index++) {
+    if (pairs[index].code === "0") break;
+    entity.push(pairs[index]);
+  }
+  return entity;
+}
+function stringCode(entity, code) {
+  return entity.find((item) => item.code === code)?.value || "";
+}
+function numberCode(entity, code) {
+  return Number(stringCode(entity, code) || 0);
+}
+function dxfColor(entity) {
+  const trueColor = Number(stringCode(entity, "420") || 0);
+  if (trueColor) return `#${trueColor.toString(16).padStart(6, "0").slice(-6)}`;
+  const aci = Number(stringCode(entity, "62") || 0);
+  return dxfAciColors[Math.abs(aci)] || "#000000";
+}
+function parsePointList(value) {
+  const numbers = parseNumberList(value);
+  const points2 = [];
+  for (let index = 0; index < numbers.length - 1; index += 2) points2.push({ x: numbers[index], y: numbers[index + 1] });
+  return points2;
+}
+function parseNumberList(value) {
+  return (value || "").match(/-?\d*\.?\d+(?:e[-+]?\d+)?/gi)?.map(Number) || [];
+}
+function pathLooksClosed(d = "", points2) {
+  return /z\s*$/i.test(d.trim()) || looksClosed(points2);
+}
+function looksClosed(points2) {
+  return points2.length > 2 && distance5(points2[0], points2.at(-1)) < 1e-3;
+}
+function closePolygon2(points2) {
+  if (!points2.length) return [];
+  return looksClosed(points2) ? points2.slice() : [...points2, { ...points2[0] }];
+}
+function boundsOf(points2) {
+  if (!points2.length) return { minX: 0, minY: 0, maxX: 0, maxY: 0 };
+  const xs = points2.map((point) => point.x);
+  const ys = points2.map((point) => point.y);
+  return { minX: Math.min(...xs), minY: Math.min(...ys), maxX: Math.max(...xs), maxY: Math.max(...ys) };
+}
+function areaOfBounds(bounds) {
+  return Math.max(0, bounds.maxX - bounds.minX) * Math.max(0, bounds.maxY - bounds.minY);
+}
+function sampleCubic(p0, p1, p2, p3) {
+  return Array.from({ length: 12 }, (_, index) => {
+    const t = (index + 1) / 12;
+    const mt = 1 - t;
+    return {
+      x: mt ** 3 * p0.x + 3 * mt ** 2 * t * p1.x + 3 * mt * t ** 2 * p2.x + t ** 3 * p3.x,
+      y: mt ** 3 * p0.y + 3 * mt ** 2 * t * p1.y + 3 * mt * t ** 2 * p2.y + t ** 3 * p3.y
+    };
+  });
+}
+function sampleQuadratic(p0, p1, p2) {
+  return Array.from({ length: 10 }, (_, index) => {
+    const t = (index + 1) / 10;
+    const mt = 1 - t;
+    return { x: mt ** 2 * p0.x + 2 * mt * t * p1.x + t ** 2 * p2.x, y: mt ** 2 * p0.y + 2 * mt * t * p1.y + t ** 2 * p2.y };
+  });
+}
+function add(a, b) {
+  return { x: a.x + b.x, y: a.y + b.y };
+}
+function distance5(a, b) {
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+function slug(value) {
+  return value.toLowerCase().replace(/[^a-z0-9#-]+/g, "-").replace(/^-|-$/g, "");
+}
 export {
-  generatePattern
+  generatePattern,
+  parseImportedBoundarySource
 };

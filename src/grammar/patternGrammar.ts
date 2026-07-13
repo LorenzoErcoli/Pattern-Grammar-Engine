@@ -1,4 +1,4 @@
-import type { BoundaryCleanupMode, ExportCompatibilityMode, PatternAnalysis, PatternConfig, ShapeType } from "./types.ts";
+import type { BoundaryCleanupMode, ExportCompatibilityMode, ImportedBoundary, PatternAnalysis, PatternConfig, ShapeType } from "./types.ts";
 
 export type ResolvedPatternGrammar = {
   columns: number;
@@ -36,6 +36,7 @@ export type ResolvedPatternGrammar = {
   columnWaveFrequency: number;
   columnWavePhase: number;
   shapeType: ShapeType;
+  importedBoundary?: ImportedBoundary;
   boundaryCleanupMode: BoundaryCleanupMode;
   maxBoundaryAdjustment: number;
   exportCompatibilityMode: ExportCompatibilityMode;
@@ -123,6 +124,7 @@ export function resolvePatternGrammar(config: PatternConfig): ResolvedPatternGra
     columnWaveFrequency: config.columnWaveFrequency ?? 0.1,
     columnWavePhase: config.columnWavePhase ?? 0,
     shapeType: config.shapeType ?? "none",
+    importedBoundary: config.importedBoundary,
     boundaryCleanupMode: config.boundaryCleanupMode ?? "adjust-then-delete",
     maxBoundaryAdjustment: config.maxBoundaryAdjustment !== undefined && config.maxBoundaryAdjustment > 0
       ? Math.max(0, config.maxBoundaryAdjustment)

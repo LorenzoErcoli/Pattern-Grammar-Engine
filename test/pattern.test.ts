@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { adjustVerticalConnectorDiagonals, analyzeSvg, cleanupBoundaryConnectedPath, cleanupPolyline, clipPathToBoundaryChunks, columnDirection, connectClippedChunksAlongBoundary, generateFinalPatternPoints, generateHorizontalZigzag, generateModule, generatePattern, generateVerticalMicroZigzag, generateVerticalZigzag, isInsideBoundary, orderColumnBlocks, orientPolylinesFromTopLeft, parseSvgText, pointBounds, pointsFromPathData, removeConsecutiveDuplicatePoints, splitLongPolylines, splitTravelJumps, subdivideLongSegments } from "../src/index.ts";
+import { adjustVerticalConnectorDiagonals, analyzeSvg, cleanupBoundaryConnectedPath, cleanupPolyline, clipPathToBoundaryChunks, columnDirection, connectClippedChunksAlongBoundary, generateFinalPatternPoints, generateHorizontalZigzag, generateModule, generatePattern, generateVerticalMicroZigzag, generateVerticalZigzag, isInsideBoundary, orderColumnBlocks, orientPolylinesFromTopLeft, parseImportedBoundarySource, parseSvgText, pointBounds, pointsFromPathData, removeConsecutiveDuplicatePoints, selectBoundaryChoice, splitLongPolylines, splitTravelJumps, subdivideLongSegments } from "../src/index.ts";
 
 const generatedPoints = (svg: string) => {
   const polylinePoints = [...svg.matchAll(/<polyline[^>]+points="([^"]+)"/g)].flatMap((match) =>
@@ -424,6 +424,116 @@ test("circle boundary keeps exported vertices inside the declared shape", () => 
   assert.equal(metadata(svg).startRule.mode, "path-order-preserved-after-clipping");
 });
 
+test("imports SVG boundaries grouped by color in real millimeters", () => {
+  const model = parseImportedBoundarySource(`
+    <svg width="20mm" height="10mm" viewBox="0 0 200 100">
+      <polygon stroke="#ff0000" fill="none" points="0,0 200,0 200,100 0,100"/>
+      <rect stroke="blue" fill="none" x="50" y="25" width="50" height="50"/>
+    </svg>
+  `, "multi-color.svg");
+  assert.equal(model.sourceType, "svg");
+  assert.equal(model.choices.length, 2);
+  const red = model.choices.find((choice) => choice.color === "#ff0000");
+  assert.ok(red);
+  assert.equal(red.bounds.maxX, 20);
+  assert.equal(red.bounds.maxY, 10);
+});
+
+test("SVG boundary import converts px to millimeters using 96 dpi", () => {
+  const model = parseImportedBoundarySource(`
+    <svg width="200px" height="100px" viewBox="0 0 200 100">
+      <polygon stroke="#ff0000" fill="none" points="0,0 200,0 200,100 0,100"/>
+    </svg>
+  `, "illustrator-px.svg");
+  const red = model.choices[0];
+  assert.equal(model.source?.effectiveScaleMode, "explicit-units");
+  assert.equal(Number(red.bounds.maxX.toFixed(3)), Number((200 * 25.4 / 96).toFixed(3)));
+  assert.equal(Number(red.bounds.maxY.toFixed(3)), Number((100 * 25.4 / 96).toFixed(3)));
+});
+
+test("SVG boundary import uses width and height as physical size when viewBox differs", () => {
+  const model = parseImportedBoundarySource(`
+    <svg width="100mm" height="60mm" viewBox="0 0 1000 600">
+      <polygon stroke="#ff0000" fill="none" points="0,0 500,300 1000,600"/>
+    </svg>
+  `, "scaled-viewbox.svg");
+  const points = model.choices[0].boundary.paths[0].points;
+  assert.equal(model.source?.widthMm, 100);
+  assert.equal(model.source?.heightMm, 60);
+  assert.equal(model.source?.scaleX, 0.1);
+  assert.equal(model.source?.scaleY, 0.1);
+  assert.deepEqual(points[1], { x: 50, y: 30 });
+});
+
+test("SVG boundary import can force viewBox units to millimeters", () => {
+  const model = parseImportedBoundarySource(`
+    <svg width="200px" height="100px" viewBox="0 0 200 100">
+      <polygon stroke="#ff0000" fill="none" points="0,0 200,0 200,100 0,100"/>
+    </svg>
+  `, "viewbox-mm.svg", { scaleMode: "viewbox-mm" });
+  assert.equal(model.source?.effectiveScaleMode, "viewbox-mm");
+  assert.equal(model.choices[0].bounds.maxX, 200);
+  assert.equal(model.choices[0].bounds.maxY, 100);
+});
+
+test("imported SVG boundary size is not fit-scaled down to the requested canvas", () => {
+  const model = parseImportedBoundarySource(`
+    <svg width="120mm" height="80mm" viewBox="0 0 120 80">
+      <polygon stroke="#ff0000" fill="none" points="0,0 120,0 120,80 0,80"/>
+    </svg>
+  `, "large-boundary.svg");
+  const importedBoundary = selectBoundaryChoice(model)!;
+  const final = generateFinalPatternPoints({
+    totalWidth: 50,
+    totalHeight: 50,
+    shapeType: "imported",
+    importedBoundary
+  });
+  assert.equal(final.width, 120);
+  assert.equal(final.height, 80);
+});
+
+test("imports DXF boundaries grouped by layer and color", () => {
+  const dxf = [
+    "0", "SECTION", "2", "ENTITIES",
+    "0", "LWPOLYLINE", "8", "CUT", "62", "1", "70", "1",
+    "10", "0", "20", "0",
+    "10", "10", "20", "0",
+    "10", "10", "20", "10",
+    "10", "0", "20", "10",
+    "0", "ENDSEC", "0", "EOF"
+  ].join("\n");
+  const model = parseImportedBoundarySource(dxf, "shape.dxf");
+  assert.equal(model.sourceType, "dxf");
+  assert.equal(model.choices.length, 1);
+  assert.equal(model.choices[0].layer, "CUT");
+  assert.equal(model.choices[0].color, "#ff0000");
+  assert.equal(model.choices[0].boundary.paths[0].closed, true);
+});
+
+test("imported boundary clips final pattern and exports one continuous path", () => {
+  const model = parseImportedBoundarySource(`
+    <svg width="60mm" height="60mm" viewBox="0 0 60 60">
+      <polygon stroke="#00ff00" fill="none" points="10,10 50,10 50,50 10,50"/>
+    </svg>
+  `, "clip.svg");
+  const importedBoundary = selectBoundaryChoice(model)!;
+  const final = generateFinalPatternPoints({
+    totalWidth: 60,
+    totalHeight: 60,
+    shapeType: "imported",
+    importedBoundary,
+    minPointDistance: 0.2
+  });
+  const options = { width: final.width, height: final.height, inset: final.strokeWidth, shapeType: "imported" as const, importedBoundary };
+  assert.equal(final.visualPolylines.length, 1);
+  assert.ok(final.points.every((point) => isInsideBoundary(point, options, 0.01)));
+  assert.ok(final.points.some((point) => point.role === "boundaryConnector"));
+  const svg = generatePattern({ totalWidth: 60, totalHeight: 60, shapeType: "imported", importedBoundary });
+  assert.equal((svg.match(/<path/g) ?? []).length, 1);
+  assert.equal(metadata(svg).grammar.shapeType, "imported");
+});
+
 test("boundary clipping preserves source order across chunks", () => {
   const options = { width: 10, height: 10, shapeType: "diamond" as const };
   const result = clipPathToBoundaryChunks([
@@ -723,6 +833,13 @@ test("web preview injects the exported SVG directly and uses no raster surface",
   assert.match(html, /name="maxStitchLength"/);
   assert.match(html, /name="boundaryCleanupMode"/);
   assert.match(html, /name="maxBoundaryAdjustment"/);
+  assert.match(html, /id="boundary-file"/);
+  assert.match(html, /id="boundary-choice"/);
+  assert.match(html, /id="boundary-scale-mode"/);
+  assert.match(html, /id="boundary-custom-width"/);
+  assert.match(html, /id="boundary-custom-height"/);
+  assert.match(html, /value="imported"/);
+  assert.match(html, /Preset condivisi/);
   assert.doesNotMatch(html, /name="horizontalZigzagPasses"/);
   assert.doesNotMatch(html, /name="verticalZigzagPasses"/);
   assert.match(app, /metadata\.exportReport/);
@@ -733,6 +850,11 @@ test("web preview injects the exported SVG directly and uses no raster surface",
   assert.match(app, /gridMajorStepMm/);
   assert.match(app, /fallbackExportReport/);
   assert.match(app, /renderExportReport/);
+  assert.match(app, /\/api\/presets/);
+  assert.match(app, /\/api\/import-boundary/);
+  assert.match(app, /selectedImportedBoundary/);
+  assert.match(app, /importBoundaryOptions/);
+  assert.match(app, /effectiveScaleMode/);
   assert.match(html, /rg\/tokens\.css/);
   assert.match(html, /rg\/styles\/rg-components\.css/);
   assert.match(html, /class="report-panel"/);
@@ -750,6 +872,10 @@ test("web server disables caching for UI and generated SVG", () => {
   assert.match(server, /cache-control/);
   assert.match(server, /no-store/);
   assert.match(server, /image\/svg\+xml[^}]+noStore/s);
+  assert.match(server, /\/api\/presets/);
+  assert.match(server, /\/api\/import-boundary/);
+  assert.match(server, /pattern-presets\.json/);
+  assert.match(server, /--host/);
 });
 
 test("small panel dimensions do not rescale real millimeter geometry", () => {

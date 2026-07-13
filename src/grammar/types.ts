@@ -9,7 +9,7 @@ export type GeneratedPoint = Point & {
   sequenceIndex?: number;
 };
 export type ViewBox = { x: number; y: number; width: number; height: number };
-export type ShapeType = "none" | "rectangle" | "circle" | "diamond";
+export type ShapeType = "none" | "rectangle" | "circle" | "diamond" | "imported";
 export type ExportCompatibilityMode = "normal" | "illustrator-safe";
 export type BoundaryCleanupMode = "delete" | "adjust-then-delete";
 export type SvgGeometry = {
@@ -38,6 +38,29 @@ export type PatternAnalysis = {
     recurringSequences: Array<{ sequence: string; count: number }>;
   };
   notes: string[];
+};
+
+export type BoundaryPath = {
+  id: string;
+  points: Point[];
+  closed: boolean;
+  color?: string;
+  layer?: string;
+};
+
+export type ImportedBoundary = {
+  id: string;
+  sourceFileName: string;
+  sourceType: "svg" | "dxf";
+  color?: string;
+  layer?: string;
+  paths: BoundaryPath[];
+  bounds: {
+    minX: number;
+    minY: number;
+    maxX: number;
+    maxY: number;
+  };
 };
 
 export type PatternConfig = {
@@ -98,6 +121,7 @@ export type PatternConfig = {
   columnWaveFrequency?: number;
   columnWavePhase?: number;
   shapeType?: ShapeType;
+  importedBoundary?: ImportedBoundary;
   boundaryCleanupMode?: BoundaryCleanupMode;
   maxBoundaryAdjustment?: number;
   exportCompatibilityMode?: ExportCompatibilityMode;
